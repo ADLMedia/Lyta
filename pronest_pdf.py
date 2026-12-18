@@ -65,6 +65,27 @@ def draw_folded_section(
         p.setPen(QPen(QColor("#1e3a8a"), 1.6 if compact else 2.0))
         p.drawPath(path)
 
+    # Kesit duvarı içinden geçen delik/slotları göster (açık kesim veya kesikli gizli duvar + eksen)
+    for sh in sec_g.get("sec_holes") or []:
+        p_lb, p_lt = m(sh["lo_bot"]), m(sh["lo_top"])
+        p_hb, p_ht = m(sh["hi_bot"]), m(sh["hi_top"])
+        if sh["is_cut"]:
+            hole_poly = QPainterPath(p_lb)
+            hole_poly.lineTo(p_lt)
+            hole_poly.lineTo(p_ht)
+            hole_poly.lineTo(p_hb)
+            hole_poly.closeSubpath()
+            p.setBrush(QColor("#ffffff"))
+            p.setPen(Qt.NoPen)
+            p.drawPath(hole_poly)
+            p.setPen(QPen(QColor("#1e3a8a"), 1.4 if compact else 1.8))
+        else:
+            p.setPen(QPen(QColor("#64748b"), 1.0 if compact else 1.2, Qt.DashLine))
+        p.drawLine(p_lb, p_lt)
+        p.drawLine(p_hb, p_ht)
+        p.setPen(QPen(QColor("#ea580c"), 0.9 if compact else 1.1, Qt.DashDotLine))
+        p.drawLine(m(sh["cl_bot"]), m(sh["cl_top"]))
+
     placed_rects: list[QRectF] = []
 
     # Kol / segment uzunlukları: seçili dış veya iç yüzeyin köşelerinden gerçek CAD ölçü çizgisi

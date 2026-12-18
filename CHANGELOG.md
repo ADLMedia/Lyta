@@ -2,6 +2,16 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.0.1] - 2026-12-18
+
+### Düzeltilenler ve İyileştirilenler
+- **3 Görünüşte Gerçek 1:1 Et Kalınlığı:** Üst ve Ön görünüşlerde et kalınlığını yarım gösteren hatalı merkez eksen (`t/2`) çizgileri kaldırıldı; yalnızca gerçek fiziksel sac kalınlığı (`t`) yüzey kenarları çizilir.
+- **Kesit A-A ve 3 Görünüşün Tamamında Delik/Slot Gösterimi:**
+  - `A-A` kesit düzlemi parçada delik varsa otomatik olarak en merkezi delik/slot ekseninden geçirilir.
+  - `KESİT A-A` içinde kesilen deliklerde sac duvarı fiziksel olarak kesilip açılır (diğer delikler kesikli gizli duvar + eksen çizgisiyle gösterilir); delikler `Üst Görünüş`, `Ön Görünüş`, A4 PDF ve program içi önizlemede de eksenleriyle görünür.
+  - `L` profillerde (`BLL...`) delik konumları ve slot boyları artık büküm düşümünden etkilenmeden birebir gerçek 3B ölçülerde projekte edilir.
+- **DXF Metinlerinde Tam Türkçe Karakter Desteği:** Tüm DXF başlık, görünüş, ölçü, kategori ve tablo metinleri (`ÜST GÖRÜNÜŞ`, `ÖN GÖRÜNÜŞ`, `KESİT A-A`, `BÜKÜMLÜ PLAKALAR`, `DÜZ SAC`, `TÜM KESİMLER ÖZETİ`, `DIŞ/İÇ ÖLÇÜ`, `Kalınlık`, `Kıvrılmış` vb.) AutoCAD R2000 uyumlu tam Türkçe karakterlerle (`ÇĞİÖŞÜçğıöşü`) yazılır.
+
 ## [1.0.0] - 2026-12-18
 
 İlk kararlı sürüm (GitHub Release — tek dosya portable `Lyta.exe`).

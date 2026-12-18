@@ -987,6 +987,7 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
 
     bo_lines: list[str] = []
     holes: list[Hole] = []
+    holes_3d: list[dict] = []
     hole_clears: list[tuple[float, float]] = []  # (aktif clear, flip edilmiş karşı clear)
 
     for tag, bl in blocks:
@@ -1032,6 +1033,14 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
             ytxt = f"{ny:.2f}".rjust(len(ws2) + len(ys))
             bo_lines.append(f"{ws0}v{ws1}{xs}s{ytxt}{yflag}{rest}{nc.eol}")
             holes.append(Hole(x, ny, d, ex, ey))
+            holes_3d.append({
+                "face": face,
+                "z": round(x - xv0, 3),
+                "s_heel": round(c_cur, 3),
+                "d": d,
+                "ez": ex,
+                "es": ey,
+            })
 
     warn_indices = [i for i, (cc, _) in enumerate(hole_clears) if cc < min_clear - 1e-6]
     warnings: list[str] = []
@@ -1099,7 +1108,7 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
         "a": a, "b": b, "leg_v": a, "leg_u": b, "t": t,
         "r": r_used, "bd": round(bd, 2), "bd_label": bd_label, "bd_source": bd_source,
         "w": w, "y_bend": y_bend, "length": xv1 - xv0,
-        "holes": holes, "heel_flags": heel_flags,
+        "holes": holes, "holes_3d": holes_3d, "heel_flags": heel_flags,
         "flipped": bool(ov.flip), "warnings": warnings,
         "warn_hole_indices": warn_indices,
         "bend_segments": bend_segments,
@@ -1967,7 +1976,10 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
         )
         return {
             "nodes": nodes,
+            "top_s": top_s,
+            "bot_s": bot_s,
             "thick_poly": thick_poly,
+            "ht": ht_use,
             "sec_w": round(sec_w, 4),
             "sec_h": round(sec_h, 4),
             "env_w": env_w,
@@ -1982,7 +1994,7 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
     section_1to1 = _build_section_geom(ht_true)
     section_vis = _build_section_geom(ht_vis)
 
-    return {
+    out_sec = {
         "axis": axis,
         "dim_mode": mode,
         "bd_zero": bool(bi.get("bd_zero") or (bi.get("source") == "L" and abs(float(bi.get("bd", 0.0))) < 1e-6)),
@@ -1997,6 +2009,255 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
         "section": section_vis,
         "section_1to1": section_1to1,
     }
+    holes_3d_info = _compute_section_holes_3d(res, out_sec)
+    out_sec["holes_3d"] = holes_3d_info["holes"]
+    out_sec["cut_z"] = holes_3d_info["cut_z"]
+    out_sec["hole_summary"] = holes_3d_info["summary"]
+    section_1to1["sec_holes"] = _project_holes_to_section_walls(section_1to1, holes_3d_info["holes"], holes_3d_info["cut_z"])
+    section_vis["sec_holes"] = _project_holes_to_section_walls(section_vis, holes_3d_info["holes"], holes_3d_info["cut_z"])
+    return out_sec
+
+
+def _clean_dxf_tr_text(txt: str) -> str:
+    """DXF metinleri için Türkçe karakterleri (ÇĞİÖŞÜçğıöşü) koruyarak boşlukları temizler."""
+    return re.sub(r"\s+", " ", (txt or "")).strip()[:64]
+
+
+def _compute_section_holes_3d(res: PartResult, sec: dict) -> dict:
+    """Bükümlü parçadaki tüm delik/slotları büküm düşümü bozulması olmadan gerçek 3B kol koordinatlarına çevirir."""
+    bi = res.bend_info or {}
+    sec1 = sec.get("section_1to1") or sec["section"]
+    nodes: list[tuple[float, float]] = sec1["nodes"]
+    m_seg = len(nodes) - 1
+    L_b = max(float(sec["bend_len"]), 1.0)
+    ht_true = max(float(sec["t"]), 1.0) / 2.0
+    axis = sec["axis"]
+    p_ch = sec["primary_chain"]
+    cuts_rel = [c - p_ch["start"] for c in p_ch["cuts"]]
+    seg_bounds = [0.0] + cuts_rel + [max(float(p_ch["total"]), 1.0)]
+    x0, y0 = sec["plate_x0"], sec["plate_y0"]
+
+    seg_lens = [
+        max(math.hypot(nodes[k + 1][0] - nodes[k][0], nodes[k + 1][1] - nodes[k][1]), 1e-6)
+        for k in range(m_seg)
+    ]
+
+    holes_out: list[dict] = []
+    if bi.get("source") == "L" and bi.get("holes_3d"):
+        leg_u = float(bi.get("leg_u", 0.0))
+        for h3 in bi["holes_3d"]:
+            d = float(h3["d"])
+            r = d / 2.0
+            ez = float(h3.get("ez", 0.0))
+            es = float(h3.get("es", 0.0))
+            is_slot = (abs(ez) > 1e-4 or abs(es) > 1e-4)
+            z1 = float(h3["z"])
+            z2 = z1 + ez
+            s_heel = float(h3["s_heel"])
+            if h3["face"] == "u":
+                k = 0
+                s_c = max(0.0, min(seg_lens[0], leg_u - s_heel))
+            else:
+                k = min(1, m_seg - 1)
+                s_c = max(0.0, min(seg_lens[k], s_heel - ht_true))
+            s1 = s_c - es / 2.0
+            s2 = s_c + es / 2.0
+            holes_out.append({
+                "seg": k,
+                "z1": z1, "z2": z2,
+                "z_lo": min(z1, z2) - r, "z_hi": max(z1, z2) + r,
+                "s1": s1, "s2": s2,
+                "s_lo": min(s1, s2) - r, "s_hi": max(s1, s2) + r,
+                "d": d, "is_slot": is_slot,
+                "slot_len": round(math.hypot(ez, es) + d, 1) if is_slot else 0.0,
+            })
+    else:
+        _, _, raw_holes = extract_plate_geometry(res.output_lines or [])
+        ka_exp = bool(bi.get("ka_expanded"))
+        bends_raw = sorted(
+            (bi.get("bends") or []),
+            key=lambda b: ((b.x1 + b.x2) / 2.0 if axis == "X" else (b.y1 + b.y2) / 2.0),
+        )
+        for hl in raw_holes:
+            r = hl.d / 2.0
+            is_slot = (abs(hl.ex) > 1e-4 or abs(hl.ey) > 1e-4)
+            if axis == "X":
+                s_start, z1 = hl.x - p_ch["start"], hl.y - y0
+                ds, dz = hl.ex, hl.ey
+            else:
+                s_start, z1 = hl.y - p_ch["start"], hl.x - x0
+                ds, dz = hl.ey, hl.ex
+            z2 = z1 + dz
+            s_mid = s_start + ds / 2.0
+            k = 0
+            for j, cut_v in enumerate(cuts_rel):
+                if s_mid >= cut_v:
+                    k = j + 1
+            k = max(0, min(k, m_seg - 1))
+            dL = (
+                ht_true * math.tan(math.radians(abs(bends_raw[k - 1].angle)) / 2.0)
+                if (ka_exp and k > 0 and k - 1 < len(bends_raw))
+                else 0.0
+            )
+            s1 = (s_start - seg_bounds[k]) - dL
+            s2 = s1 + ds
+            holes_out.append({
+                "seg": k,
+                "z1": z1, "z2": z2,
+                "z_lo": min(z1, z2) - r, "z_hi": max(z1, z2) + r,
+                "s1": s1, "s2": s2,
+                "s_lo": min(s1, s2) - r, "s_hi": max(s1, s2) + r,
+                "d": hl.d, "is_slot": is_slot,
+                "slot_len": round(math.hypot(dz, ds) + hl.d, 1) if is_slot else 0.0,
+            })
+
+    # A-A kesit düzlemi (cut_z): delik varsa L_b/2'ye en yakın delik merkezinden geçir!
+    if holes_out:
+        best_h = min(holes_out, key=lambda h: abs(((h["z1"] + h["z2"]) / 2.0) - L_b * 0.5))
+        cut_z = round((best_h["z1"] + best_h["z2"]) / 2.0, 3)
+    else:
+        cut_z = round(L_b * 0.5, 3)
+
+    # Delik özet etiketi (örn. "4× SLOT 14×24", "6× Ø18")
+    summary_parts: list[str] = []
+    if holes_out:
+        groups: dict[str, int] = {}
+        for h in holes_out:
+            if h["is_slot"]:
+                lbl = f"SLOT {fmt_mm(h['d'])}×{fmt_mm(h['slot_len'])}"
+            else:
+                lbl = f"Ø{fmt_mm(h['d'])}"
+            groups[lbl] = groups.get(lbl, 0) + 1
+        for lbl, cnt in groups.items():
+            summary_parts.append(f"{cnt}× {lbl}")
+
+    return {"holes": holes_out, "cut_z": cut_z, "summary": ", ".join(summary_parts)}
+
+
+def _project_holes_to_section_walls(sec_g: dict, holes_3d: list[dict], cut_z: float) -> list[dict]:
+    """Kesit profilindeki her kol (segment) için et kalınlığı içinden geçen delik duvarlarını hesaplar."""
+    if not holes_3d:
+        return []
+    nodes = sec_g["nodes"]
+    ht = float(sec_g.get("ht", 4.0))
+    m_seg = len(nodes) - 1
+
+    # Aynı koldaki aynı (s_lo, s_hi) deliklerini tekilleştir; biri bile kesiliyorsa is_cut=True
+    merged: dict[tuple[int, float, float], dict] = {}
+    for h in holes_3d:
+        k = h["seg"]
+        if not (0 <= k < m_seg):
+            continue
+        ax, ay = nodes[k]
+        bx, by = nodes[k + 1]
+        L_k = max(math.hypot(bx - ax, by - ay), 1e-6)
+        s_lo = max(1.0, min(L_k - 1.0, h["s_lo"]))
+        s_hi = max(1.0, min(L_k - 1.0, h["s_hi"]))
+        if s_hi - s_lo < 1.0:
+            continue
+        is_cut = (h["z_lo"] - 0.5 <= cut_z <= h["z_hi"] + 0.5)
+        key = (k, round(s_lo, 1), round(s_hi, 1))
+        if key in merged:
+            merged[key]["is_cut"] = merged[key]["is_cut"] or is_cut
+        else:
+            ux, uy = (bx - ax) / L_k, (by - ay) / L_k
+            nx, ny = -uy, ux
+            s_mid = (s_lo + s_hi) / 2.0
+            ext_c = max(ht * 0.9, 3.5)
+            merged[key] = {
+                "seg": k,
+                "s_lo": s_lo,
+                "s_hi": s_hi,
+                "is_cut": is_cut,
+                "label": f"SLOT {fmt_mm(h['d'])}×{fmt_mm(h['slot_len'])}" if h["is_slot"] else f"Ø{fmt_mm(h['d'])}",
+                "lo_top": (round(ax + s_lo * ux + ht * nx, 4), round(ay + s_lo * uy + ht * ny, 4)),
+                "lo_bot": (round(ax + s_lo * ux - ht * nx, 4), round(ay + s_lo * uy - ht * ny, 4)),
+                "hi_top": (round(ax + s_hi * ux + ht * nx, 4), round(ay + s_hi * uy + ht * ny, 4)),
+                "hi_bot": (round(ax + s_hi * ux - ht * nx, 4), round(ay + s_hi * uy - ht * ny, 4)),
+                "cl_top": (round(ax + s_mid * ux + (ht + ext_c) * nx, 4), round(ay + s_mid * uy + (ht + ext_c) * ny, 4)),
+                "cl_bot": (round(ax + s_mid * ux - (ht + ext_c) * nx, 4), round(ay + s_mid * uy - (ht + ext_c) * ny, 4)),
+            }
+    return list(merged.values())
+
+
+def _emit_section_profile_dxf(
+    msp,
+    sec_g: dict,
+    sp_fn,
+    *,
+    wall_attr: dict,
+    gizli_attr: dict,
+    center_attr: dict,
+) -> None:
+    """Kesit profilini çizer; A-A düzleminin kestiği deliklerde duvarı fiziksel olarak kesip açar, diğerlerini kesikli gösterir."""
+    sec_holes: list[dict] = sec_g.get("sec_holes") or []
+    cut_by_seg: dict[int, list[tuple[float, float]]] = {}
+    for sh in sec_holes:
+        if sh["is_cut"]:
+            cut_by_seg.setdefault(sh["seg"], []).append((sh["s_lo"], sh["s_hi"]))
+
+    if not cut_by_seg or "top_s" not in sec_g or "bot_s" not in sec_g:
+        msp.add_lwpolyline([sp_fn(pt) for pt in sec_g["thick_poly"]], close=True, dxfattribs=wall_attr)
+    else:
+        nodes = sec_g["nodes"]
+        top_s = sec_g["top_s"]
+        bot_s = sec_g["bot_s"]
+        m_seg = len(nodes) - 1
+        # Başlangıç ve bitiş uç kapakları
+        msp.add_line(sp_fn(bot_s[0]), sp_fn(top_s[0]), dxfattribs=wall_attr)
+        msp.add_line(sp_fn(top_s[-1]), sp_fn(bot_s[-1]), dxfattribs=wall_attr)
+
+        for k in range(m_seg):
+            ax, ay = nodes[k]
+            bx, by = nodes[k + 1]
+            L_k = max(math.hypot(bx - ax, by - ay), 1e-6)
+            ux, uy = (bx - ax) / L_k, (by - ay) / L_k
+            raw_cuts = sorted(cut_by_seg.get(k, []))
+            if not raw_cuts:
+                msp.add_line(sp_fn(top_s[k]), sp_fn(top_s[k + 1]), dxfattribs=wall_attr)
+                msp.add_line(sp_fn(bot_s[k]), sp_fn(bot_s[k + 1]), dxfattribs=wall_attr)
+                continue
+            # Üst ve alt kenar çizgilerini kesilen delik aralıklarında böl
+            merged_iv: list[tuple[float, float]] = []
+            for lo, hi in raw_cuts:
+                if merged_iv and lo <= merged_iv[-1][1] + 0.5:
+                    merged_iv[-1] = (merged_iv[-1][0], max(merged_iv[-1][1], hi))
+                else:
+                    merged_iv.append((lo, hi))
+
+            for face_pts in (top_s, bot_s):
+                p0x, p0y = face_pts[k]
+                p1x, p1y = face_pts[k + 1]
+                t0 = (p0x - ax) * ux + (p0y - ay) * uy
+                t1 = (p1x - ax) * ux + (p1y - ay) * uy
+                # Face segmentini t0..t1 ekseninde kes
+                cur = t0
+                for lo, hi in merged_iv:
+                    c_lo = max(cur, min(t1, lo))
+                    c_hi = max(c_lo, min(t1, hi))
+                    if c_lo > cur + 0.2:
+                        f0 = (cur - t0) / max(t1 - t0, 1e-6)
+                        f1 = (c_lo - t0) / max(t1 - t0, 1e-6)
+                        msp.add_line(
+                            sp_fn((p0x + f0 * (p1x - p0x), p0y + f0 * (p1y - p0y))),
+                            sp_fn((p0x + f1 * (p1x - p0x), p0y + f1 * (p1y - p0y))),
+                            dxfattribs=wall_attr,
+                        )
+                    cur = max(cur, c_hi)
+                if t1 > cur + 0.2:
+                    f0 = (cur - t0) / max(t1 - t0, 1e-6)
+                    msp.add_line(
+                        sp_fn((p0x + f0 * (p1x - p0x), p0y + f0 * (p1y - p0y))),
+                        sp_fn((p1x, p1y)),
+                        dxfattribs=wall_attr,
+                    )
+
+    # Kesit duvarı delik yan kenarları ve eksen çizgileri
+    for sh in sec_holes:
+        w_attr = wall_attr if sh["is_cut"] else gizli_attr
+        msp.add_line(sp_fn(sh["lo_bot"]), sp_fn(sh["lo_top"]), dxfattribs=w_attr)
+        msp.add_line(sp_fn(sh["hi_bot"]), sp_fn(sh["hi_top"]), dxfattribs=w_attr)
+        msp.add_line(sp_fn(sh["cl_bot"]), sp_fn(sh["cl_top"]), dxfattribs=center_attr)
 
 
 def _dxf_dim_linear(
@@ -2055,7 +2316,7 @@ def _dxf_dim_linear(
 
 
 def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict | None:
-    """Bükümlü parça için 1:1 ölçekli 3 ortografik görünüş (Üst, Ön, Kesit A-A) ve kesit işaret verisini hesaplar."""
+    """Bükümlü parça için 1:1 ölçekli 3 ortografik görünüş (Üst, Ön, Kesit A-A), gerçek et kalınlığı ve delik verisini hesaplar."""
     sec = compute_bend_section_data(res, dim_mode=dim_mode)
     if not sec or not res.output_lines:
         return None
@@ -2064,15 +2325,9 @@ def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict |
     sec_h = max(float(sec1["sec_h"]), 1.0)
     L_b = max(float(sec["bend_len"]), 1.0)
     t = max(float(sec["t"]), 1.0)
-    axis = sec["axis"]
+    ht_true = t / 2.0
     nodes: list[tuple[float, float]] = sec1["nodes"]
     thick_poly: list[tuple[float, float]] = sec1["thick_poly"]
-
-    outer_pts, _, holes = extract_plate_geometry(res.output_lines)
-    x0, y0 = sec["plate_x0"], sec["plate_y0"]
-    p_ch = sec["primary_chain"]
-    cuts_rel = [c - p_ch["start"] for c in p_ch["cuts"]]
-    seg_bounds = [0.0] + cuts_rel + [max(float(p_ch["total"]), 1.0)]
     m_seg = len(nodes) - 1
 
     seg_dirs: list[tuple[float, float]] = []
@@ -2082,7 +2337,11 @@ def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict |
         lk = max(math.hypot(dx_k, dy_k), 1e-6)
         seg_dirs.append((dx_k / lk, dy_k / lk))
 
-    def _map_flat_to_uv(s_val: float) -> tuple[int, float, float]:
+    p_ch = sec["primary_chain"]
+    cuts_rel = [c - p_ch["start"] for c in p_ch["cuts"]]
+    seg_bounds = [0.0] + cuts_rel + [max(float(p_ch["total"]), 1.0)]
+
+    def _map_flat_s_to_u(s_val: float) -> float:
         k = 0
         for j, cut_v in enumerate(cuts_rel):
             if s_val >= cut_v:
@@ -2091,17 +2350,15 @@ def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict |
         lo_k, hi_k = seg_bounds[k], seg_bounds[k + 1]
         frac = (s_val - lo_k) / max(hi_k - lo_k, 1e-6)
         u = nodes[k][0] + frac * (nodes[k + 1][0] - nodes[k][0])
-        v = nodes[k][1] + frac * (nodes[k + 1][1] - nodes[k][1])
-        return k, max(0.0, min(sec_w, u)), max(0.0, min(sec_h, v))
+        return max(0.0, min(sec_w, u))
 
-    # Üst görünüş (L_b x sec_w) dış konturu (konik plakalarda gerçek yamuk profil)
+    # Üst görünüş (L_b x sec_w) dış konturu
     if sec["is_tapered"] and sec["secondary_chain"]:
         s_ch = sec["secondary_chain"]
         p_is_end = (p_ch["label"] in ("Üst kenar", "Sağ kenar"))
         lo_a = s_ch["start"] - p_ch["start"]
         hi_a = s_ch["end"] - p_ch["start"]
-        _, u_a0, _ = _map_flat_to_uv(lo_a)
-        _, u_a1, _ = _map_flat_to_uv(hi_a)
+        u_a0, u_a1 = _map_flat_s_to_u(lo_a), _map_flat_s_to_u(hi_a)
         u_lo_s, u_hi_s = min(u_a0, u_a1), max(u_a0, u_a1)
         if p_is_end:
             top_outline = [(0.0, u_lo_s), (L_b, 0.0), (L_b, sec_w), (0.0, u_hi_s)]
@@ -2112,52 +2369,82 @@ def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict |
 
     front_outline = [(0.0, 0.0), (L_b, 0.0), (L_b, sec_h), (0.0, sec_h)]
 
-    def _dedup_coords(vals: list[float], lo_b: float, hi_b: float) -> list[float]:
-        out: list[float] = []
-        for val in sorted(vals):
-            if val <= lo_b + 0.8 or val >= hi_b - 0.8:
+    # YALNIZCA gerçek fiziksel thick_poly yüzey köşeleri (ASLA t/2 merkez çizgisi değil!)
+    def _classify_proj_edges(axis_idx: int, bound_hi: float) -> tuple[list[float], list[float]]:
+        """axis_idx=0 -> Üst Görünüş (u kenarları, v yüksekliği görünürlük); axis_idx=1 -> Ön Görünüş (v kenarları)."""
+        other_idx = 1 - axis_idx
+        max_other = max(pt[other_idx] for pt in thick_poly)
+        # Her fiziksel köşe koordinatını grupla
+        groups: list[list[tuple[float, float]]] = []
+        for pt in sorted(thick_poly, key=lambda p: p[axis_idx]):
+            val = pt[axis_idx]
+            if val <= 0.8 or val >= bound_hi - 0.8:
                 continue
-            if not out or abs(val - out[-1]) > 0.8:
-                out.append(round(val, 3))
-        return out
+            if not groups or abs(val - groups[-1][0][axis_idx]) > 0.8:
+                groups.append([pt])
+            else:
+                groups[-1].append(pt)
+        vis_edges: list[float] = []
+        hid_edges: list[float] = []
+        for grp in groups:
+            c_val = round(sum(p[axis_idx] for p in grp) / len(grp), 3)
+            # Üst yüzeydeki / en yüksek köşe görünür, alttaki gizli
+            if max(p[other_idx] for p in grp) >= max_other - 0.8:
+                vis_edges.append(c_val)
+            else:
+                hid_edges.append(c_val)
+        return vis_edges, hid_edges
 
-    top_bend_u = _dedup_coords([pt[0] for pt in nodes[1:-1]], 0.0, sec_w)
-    top_thick_u = [
-        u for u in _dedup_coords([pt[0] for pt in thick_poly], 0.0, sec_w)
-        if all(abs(u - bu) > 0.8 for bu in top_bend_u)
-    ]
-    front_bend_v = _dedup_coords([pt[1] for pt in nodes[1:-1]], 0.0, sec_h)
-    front_thick_v = [
-        v for v in _dedup_coords([pt[1] for pt in thick_poly], 0.0, sec_h)
-        if all(abs(v - bv) > 0.8 for bv in front_bend_v)
-    ]
+    top_vis_u, top_hid_u = _classify_proj_edges(0, sec_w)
+    front_vis_v, front_hid_v = _classify_proj_edges(1, sec_h)
 
-    # Delik ve slotları 3B görünüşlere projekte et
-    top_holes: list[dict] = []
-    front_holes: list[dict] = []
-    for hl in holes:
-        is_slot = (abs(hl.ex) > 1e-4 or abs(hl.ey) > 1e-4)
-        if axis == "X":
-            s1, z1 = hl.x - p_ch["start"], hl.y - y0
-            s2, z2 = (hl.x + hl.ex) - p_ch["start"], (hl.y + hl.ey) - y0
-        else:
-            s1, z1 = hl.y - p_ch["start"], hl.x - x0
-            s2, z2 = (hl.y + hl.ey) - p_ch["start"], (hl.x + hl.ex) - x0
-        k_mid, _, _ = _map_flat_to_uv((s1 + s2) / 2.0 if is_slot else s1)
-        ux_k, uy_k = seg_dirs[k_mid]
-        _, u1, v1 = _map_flat_to_uv(s1)
-        _, u2, v2 = _map_flat_to_uv(s2)
+    # Bozulmasız 3B delik/slotları Üst ve Ön görünüşlere projekte et
+    top_holes: list[dict] = []       # Üst görünüşte yüzeye dik (gerçek daire/slot)
+    top_wall_holes: list[dict] = []  # Üst görünüşte flanş kalınlığından geçen (gizli çizgi)
+    front_holes: list[dict] = []     # Ön görünüşte yüzeye dik (gerçek daire/slot)
+    front_wall_holes: list[dict] = []  # Ön görünüşte yatay sac kalınlığından geçen (gizli çizgi)
+
+    for h in sec.get("holes_3d") or []:
+        k = h["seg"]
+        if not (0 <= k < m_seg):
+            continue
+        ax, ay = nodes[k]
+        ux_k, uy_k = seg_dirs[k]
+        u1, v1 = ax + h["s1"] * ux_k, ay + h["s1"] * uy_k
+        u2, v2 = ax + h["s2"] * ux_k, ay + h["s2"] * uy_k
+        z1, z2 = h["z1"], h["z2"]
+        r = h["d"] / 2.0
+
         if abs(ux_k) >= 0.35:
             top_holes.append({
-                "x": z1, "y": u1, "d": hl.d,
-                "ex": (z2 - z1) if is_slot else 0.0,
-                "ey": (u2 - u1) if is_slot else 0.0,
+                "x": z1, "y": u1, "d": h["d"],
+                "ex": (z2 - z1) if h["is_slot"] else 0.0,
+                "ey": (u2 - u1) if h["is_slot"] else 0.0,
             })
+            # Aynı delik Ön Görünüşte o kolun et kalınlığı (v - ht .. v + ht) boyunca gizli çizgi olarak görünür!
+            v_mid = (v1 + v2) / 2.0
+            front_wall_holes.append({
+                "z_lo": min(z1, z2) - r,
+                "z_hi": max(z1, z2) + r,
+                "z_mid": (z1 + z2) / 2.0,
+                "w_lo": max(0.0, v_mid - ht_true),
+                "w_hi": min(sec_h, v_mid + ht_true),
+            })
+        else:
+            u_mid = (u1 + u2) / 2.0
+            top_wall_holes.append({
+                "z_lo": min(z1, z2) - r,
+                "z_hi": max(z1, z2) + r,
+                "z_mid": (z1 + z2) / 2.0,
+                "w_lo": max(0.0, u_mid - ht_true),
+                "w_hi": min(sec_w, u_mid + ht_true),
+            })
+
         if abs(uy_k) >= 0.35:
             front_holes.append({
-                "x": z1, "y": v1, "d": hl.d,
-                "ex": (z2 - z1) if is_slot else 0.0,
-                "ey": (v2 - v1) if is_slot else 0.0,
+                "x": z1, "y": v1, "d": h["d"],
+                "ex": (z2 - z1) if h["is_slot"] else 0.0,
+                "ey": (v2 - v1) if h["is_slot"] else 0.0,
             })
 
     # 1:1 görünüş yerleşim ölçüleri
@@ -2167,7 +2454,8 @@ def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict |
     bot_m = th * 4.6 + 14.0
     v_gap = max(th * 6.5, 45.0)
     h_gap = max(th * 6.0, sec_th * 17.5, 95.0)
-    top_m = th * 5.2 + 18.0
+    ext_cut = max(th * 2.0, 18.0)
+    top_m = ext_cut + th * 3.8 + 14.0
     right_m = max(sec_th * 19.0, 95.0)
 
     views_h = sec_h + v_gap + sec_w
@@ -2183,14 +2471,18 @@ def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict |
         "sec_h": sec_h,
         "t": t,
         "dim_mode": sec["dim_mode"],
+        "cut_z": sec["cut_z"],
+        "hole_summary": sec.get("hole_summary", ""),
         "top_outline": top_outline,
         "front_outline": front_outline,
-        "top_bend_u": top_bend_u,
-        "top_thick_u": top_thick_u,
-        "front_bend_v": front_bend_v,
-        "front_thick_v": front_thick_v,
+        "top_vis_u": top_vis_u,
+        "top_hid_u": top_hid_u,
+        "front_vis_v": front_vis_v,
+        "front_hid_v": front_hid_v,
         "top_holes": top_holes,
+        "top_wall_holes": top_wall_holes,
         "front_holes": front_holes,
+        "front_wall_holes": front_wall_holes,
         "th": th,
         "sec_th": sec_th,
         "left_m": left_m,
@@ -2217,7 +2509,7 @@ def _emit_bent_3views_to_msp(
     olcu_attr: dict,
     etiket_attr: dict,
 ) -> None:
-    """Bükümlü parçanın 1:1 3 ortografik görünüşünü (Üst, Ön, Kesit A-A) ve A-A kesit işaretlerini DXF'e çizer."""
+    """Bükümlü parçanın 1:1 3 ortografik görünüşünü (Üst, Ön, Kesit A-A), gerçek et kalınlığı, delikler ve A-A kesit işaretleriyle çizer."""
     L_b = v3["bend_len"]
     sec_w = v3["sec_w"]
     sec_h = v3["sec_h"]
@@ -2232,6 +2524,9 @@ def _emit_bent_3views_to_msp(
 
     def _emit_proj_holes(hlist: list[dict], bx: float, by: float) -> None:
         for h in hlist:
+            cx_h = bx + h["x"] + h["ex"] / 2.0
+            cy_h = by + h["y"] + h["ey"] / 2.0
+            r_ext = h["d"] / 2.0 + 3.0
             if abs(h["ex"]) > 1e-3 or abs(h["ey"]) > 1e-3:
                 hl_obj = Hole(h["x"], h["y"], h["d"], h["ex"], h["ey"])
                 msp.add_lwpolyline(
@@ -2246,6 +2541,26 @@ def _emit_bent_3views_to_msp(
                     round(h["d"] / 2.0, 4),
                     dxfattribs=kesit_attr,
                 )
+            # Delik artı eksen çizgisi
+            msp.add_line((round(cx_h - abs(h["ex"]) / 2.0 - r_ext, 3), round(cy_h, 3)),
+                         (round(cx_h + abs(h["ex"]) / 2.0 + r_ext, 3), round(cy_h, 3)), dxfattribs=isaret_attr)
+            msp.add_line((round(cx_h, 3), round(cy_h - abs(h["ey"]) / 2.0 - r_ext, 3)),
+                         (round(cx_h, 3), round(cy_h + abs(h["ey"]) / 2.0 + r_ext, 3)), dxfattribs=isaret_attr)
+
+    def _emit_wall_holes(wlist: list[dict], bx: float, by: float) -> None:
+        """Sac et kalınlığı içinden geçen delikleri kesikli duvar çizgisi + eksen çizgisiyle gösterir."""
+        seen: set[tuple[float, float, float, float]] = set()
+        for wh in wlist:
+            key = (round(wh["z_lo"], 1), round(wh["z_hi"], 1), round(wh["w_lo"], 1), round(wh["w_hi"], 1))
+            if key in seen:
+                continue
+            seen.add(key)
+            y_lo, y_hi = by + wh["w_lo"], by + wh["w_hi"]
+            for zx in (bx + wh["z_lo"], bx + wh["z_hi"]):
+                msp.add_line((round(zx, 3), round(y_lo, 3)), (round(zx, 3), round(y_hi, 3)), dxfattribs=gizli_attr)
+            ext_cl = max((y_hi - y_lo) * 0.35, 2.5)
+            zm = bx + wh["z_mid"]
+            msp.add_line((round(zm, 3), round(y_lo - ext_cl, 3)), (round(zm, 3), round(y_hi + ext_cl, 3)), dxfattribs=isaret_attr)
 
     # 1. ÖN GÖRÜNÜŞ (Sol Alt: L_b x sec_h)
     msp.add_lwpolyline(
@@ -2253,22 +2568,23 @@ def _emit_bent_3views_to_msp(
         close=True,
         dxfattribs=kesit_attr,
     )
-    for bv in v3["front_bend_v"]:
+    for fv in v3["front_vis_v"]:
         msp.add_line(
-            (round(front_x0, 4), round(front_y0 + bv, 4)),
-            (round(front_x0 + L_b, 4), round(front_y0 + bv, 4)),
+            (round(front_x0, 4), round(front_y0 + fv, 4)),
+            (round(front_x0 + L_b, 4), round(front_y0 + fv, 4)),
             dxfattribs=kesit_attr,
         )
-    for tv in v3["front_thick_v"]:
+    for fv in v3["front_hid_v"]:
         for s0, s1 in build_dashed_segments(0.0, L_b, max(th * 1.2, 10.0), max(th * 0.6, 5.0), margin=0.0):
             msp.add_line(
-                (round(front_x0 + s0, 4), round(front_y0 + tv, 4)),
-                (round(front_x0 + s1, 4), round(front_y0 + tv, 4)),
+                (round(front_x0 + s0, 4), round(front_y0 + fv, 4)),
+                (round(front_x0 + s1, 4), round(front_y0 + fv, 4)),
                 dxfattribs=gizli_attr,
             )
     _emit_proj_holes(v3["front_holes"], front_x0, front_y0)
+    _emit_wall_holes(v3["front_wall_holes"], front_x0, front_y0)
 
-    msp.add_text("ON GORUNUS (1:1)", height=round(th * 0.95, 2), dxfattribs=etiket_attr).set_placement(
+    msp.add_text("ÖN GÖRÜNÜŞ (1:1)", height=round(th * 0.95, 2), dxfattribs=etiket_attr).set_placement(
         (round(front_x0, 3), round(front_y0 + sec_h + th * 1.35, 3)), align=TextEntityAlignment.MIDDLE_LEFT
     )
     _dxf_dim_linear(
@@ -2286,13 +2602,13 @@ def _emit_bent_3views_to_msp(
         close=True,
         dxfattribs=kesit_attr,
     )
-    for bu in v3["top_bend_u"]:
+    for tu in v3["top_vis_u"]:
         msp.add_line(
-            (round(top_x0, 4), round(top_y0 + bu, 4)),
-            (round(top_x0 + L_b, 4), round(top_y0 + bu, 4)),
+            (round(top_x0, 4), round(top_y0 + tu, 4)),
+            (round(top_x0 + L_b, 4), round(top_y0 + tu, 4)),
             dxfattribs=kesit_attr,
         )
-    for tu in v3["top_thick_u"]:
+    for tu in v3["top_hid_u"]:
         for s0, s1 in build_dashed_segments(0.0, L_b, max(th * 1.2, 10.0), max(th * 0.6, 5.0), margin=0.0):
             msp.add_line(
                 (round(top_x0 + s0, 4), round(top_y0 + tu, 4)),
@@ -2300,18 +2616,21 @@ def _emit_bent_3views_to_msp(
                 dxfattribs=gizli_attr,
             )
     _emit_proj_holes(v3["top_holes"], top_x0, top_y0)
+    _emit_wall_holes(v3["top_wall_holes"], top_x0, top_y0)
 
-    msp.add_text("UST GORUNUS (1:1)", height=round(th * 0.95, 2), dxfattribs=etiket_attr).set_placement(
-        (round(top_x0, 3), round(top_y0 + sec_w + th * 2.8, 3)), align=TextEntityAlignment.MIDDLE_LEFT
+    ext = max(th * 2.0, 18.0)
+    h_sum = v3.get("hole_summary", "")
+    top_title = f"ÜST GÖRÜNÜŞ (1:1)  -  {h_sum}" if h_sum else "ÜST GÖRÜNÜŞ (1:1)"
+    msp.add_text(top_title, height=round(th * 0.95, 2), dxfattribs=etiket_attr).set_placement(
+        (round(top_x0, 3), round(top_y0 + sec_w + ext + th * 2.1, 3)), align=TextEntityAlignment.MIDDLE_LEFT
     )
     _dxf_dim_linear(
         msp, (top_x0, top_y0), (top_x0, top_y0 + sec_w),
         th * 2.1, fmt_mm(sec_w), olcu_attr, th * 0.92,
     )
 
-    # A-A Kesit kesme çizgisi ve okları (KESIT_ISARET katmanı)
-    cut_x = top_x0 + L_b * 0.5
-    ext = max(th * 2.0, 18.0)
+    # A-A Kesit kesme çizgisi ve okları (KESIT_ISARET katmanı — delik varsa tam delik merkezinden geçer!)
+    cut_x = top_x0 + max(10.0, min(L_b - 10.0, float(v3["cut_z"])))
     cut_y_bot = top_y0 - ext
     cut_y_top = top_y0 + sec_w + ext
     for s0, s1 in build_dashed_segments(cut_y_bot, cut_y_top, max(th * 1.5, 14.0), max(th * 0.65, 6.0), margin=0.0):
@@ -2338,23 +2657,28 @@ def _emit_bent_3views_to_msp(
             align=TextEntityAlignment.MIDDLE_LEFT,
         )
 
-    # 3. KESİT A-A (Sağ Taraf: 1:1 gerçek kıvrılmış profil)
+    # 3. KESİT A-A (Sağ Taraf: 1:1 gerçek kıvrılmış profil + fiziksel delik kesitleri!)
     sec_x0 = front_x0 + L_b + v3["h_gap"]
     sec_y0 = max(oy + sec_th * 5.0, front_y0 + ((top_y0 + sec_w - front_y0) - sec_h) / 2.0)
 
     def _sp3(pt: tuple[float, float]) -> tuple[float, float]:
         return (round(sec_x0 + pt[0], 4), round(sec_y0 + pt[1], 4))
 
-    dim_lbl = "IC" if v3["dim_mode"] == "INNER" else "DIS"
+    dim_lbl = "İÇ ÖLÇÜ" if v3["dim_mode"] == "INNER" else "DIŞ ÖLÇÜ"
     msp.add_text(
-        f"KESIT A-A (1:1 · {dim_lbl} OLCU · t={fmt_thk(v3['t'])}mm)",
+        f"KESİT A-A (1:1 - {dim_lbl} - t={fmt_thk(v3['t'])} mm)",
         height=round(sec_th * 0.98, 2),
         dxfattribs=etiket_attr,
     ).set_placement(
         (round(sec_x0 + sec_w / 2.0, 3), round(sec_y0 + sec_h + max(sec_th * 4.5, 26.0), 3)),
         align=TextEntityAlignment.MIDDLE_CENTER,
     )
-    msp.add_lwpolyline([_sp3(pt) for pt in sec1["thick_poly"]], close=True, dxfattribs=kesit_attr)
+    _emit_section_profile_dxf(
+        msp, sec1, _sp3,
+        wall_attr=kesit_attr,
+        gizli_attr=gizli_attr,
+        center_attr=isaret_attr,
+    )
 
     for sg in sec1["segments"]:
         sp1, sp2 = _sp3(sg["dim_p1"]), _sp3(sg["dim_p2"])
@@ -2370,7 +2694,7 @@ def _emit_bent_3views_to_msp(
         cx_c, cy_c = _sp3(crn["pt"])
         ox_c, oy_c = crn["out_dir"]
         tag = f"B{crn['index']}:" if len(sec1["corners"]) > 1 else ""
-        c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° (IC {format_angle_val(crn['inner_angle'])}°)"
+        c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° (İÇ {format_angle_val(crn['inner_angle'])}°)"
         msp.add_line(
             (cx_c, cy_c),
             (round(cx_c + ox_c * sec_th * 2.8, 3), round(cy_c + oy_c * sec_th * 2.8, 3)),
@@ -2431,10 +2755,10 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             hdr_h = max(v3["th"] * 3.8, 42.0)
             t_main = hdr_h * 0.32
             t_sub = hdr_h * 0.23
-            poz_lbl = sanitize_mark_text(res.piece or os.path.splitext(res.filename)[0]) or "PARCA"
-            mat_lbl = sanitize_mark_text(res.material_new or res.material_old or "MS") or "MS"
-            hdr_txt1 = f"POZ: {poz_lbl}  |  ADET: {res.qty or '1'}  |  SADECE 3 GORUNUS KESIT (1:1 - ACINIM YOK)"
-            hdr_txt2 = f"Malzeme: {mat_lbl}  |  Kalinlik t={fmt_thk(v3['t'])} mm  |  Boy: {fmt_mm(v3['bend_len'])} mm  |  Kivrilmis Zarf: {fmt_mm(v3['sec_w'])} x {fmt_mm(v3['sec_h'])} mm"
+            poz_lbl = _clean_dxf_tr_text(res.piece or os.path.splitext(res.filename)[0]) or "PARÇA"
+            mat_lbl = _clean_dxf_tr_text(res.material_new or res.material_old or "MS") or "MS"
+            hdr_txt1 = f"POZ: {poz_lbl}  |  ADET: {res.qty or '1'}  |  SADECE 3 GÖRÜNÜŞ KESİT (1:1 - AÇINIM YOK)"
+            hdr_txt2 = f"Malzeme: {mat_lbl}  |  Kalınlık t={fmt_thk(v3['t'])} mm  |  Boy: {fmt_mm(v3['bend_len'])} mm  |  Kıvrılmış Zarf: {fmt_mm(v3['sec_w'])} × {fmt_mm(v3['sec_h'])} mm"
             min_hdr_w = max(len(hdr_txt1) * t_main * 0.68, len(hdr_txt2) * t_sub * 0.66) + pad * 2.0
             box_w = max(v3["total_w"] + 2.0 * pad, min_hdr_w)
             box_h = v3["total_h"] + 2.0 * pad + hdr_h
@@ -2586,9 +2910,9 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             off = dh * 0.8 + 4.0
             b_val = format_angle_val(b.angle)
             i_val = format_angle_val(max(0.0, 180.0 - abs(b.angle)))
-            dir_w = "YUKARI" if b.angle >= 0 else "ASAGI"
+            dir_w = "YUKARI" if b.angle >= 0 else "AŞAĞI"
             pref = f"B{idx}: " if len(bends) > 1 else ""
-            lbl = f"{pref}{dir_w} {b_val}° (IC {i_val}°)"
+            lbl = f"{pref}{dir_w} {b_val}° (İÇ {i_val}°)"
             t_on = msp.add_text(lbl, height=round(dh, 2), dxfattribs={**disp_attr, "rotation": round(ang, 2)})
             t_on.set_placement((round(bmx + nx * off, 3), round(bmy + ny * off, 3)), align=TextEntityAlignment.MIDDLE_CENTER)
 
@@ -2611,7 +2935,7 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                             _dxf_dim_linear(msp, (pts_bot[i], 0.0), (pts_bot[i + 1], 0.0), -dh * 2.1, fmt_mm(seg_v), disp_attr, dh * 0.95)
                 else:
                     _dxf_dim_linear(msp, (0.0, 0.0), (pw, 0.0), -dh * 2.1, f"TOPLAM EN {fmt_mm(pw)}", disp_attr, dh * 0.95)
-                _dxf_dim_linear(msp, (0.0, 0.0), (0.0, ph), dh * 2.2, f"BUKUM BOYU {fmt_mm(ph)}", disp_attr, dh * 0.95)
+                _dxf_dim_linear(msp, (0.0, 0.0), (0.0, ph), dh * 2.2, f"BÜKÜM BOYU {fmt_mm(ph)}", disp_attr, dh * 0.95)
             else:
                 pts_r = [v - dy for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
                 for i in range(len(pts_r) - 1):
@@ -2627,7 +2951,7 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                             _dxf_dim_linear(msp, (0.0, pts_l[i]), (0.0, pts_l[i + 1]), dh * 2.1, fmt_mm(seg_v), disp_attr, dh * 0.95)
                 else:
                     _dxf_dim_linear(msp, (0.0, 0.0), (0.0, ph), dh * 2.1, f"TOPLAM {fmt_mm(ph)}", disp_attr, dh * 0.95)
-                _dxf_dim_linear(msp, (0.0, 0.0), (pw, 0.0), -dh * 2.1, f"BUKUM BOYU {fmt_mm(pw)}", disp_attr, dh * 0.95)
+                _dxf_dim_linear(msp, (0.0, 0.0), (pw, 0.0), -dh * 2.1, f"BÜKÜM BOYU {fmt_mm(pw)}", disp_attr, dh * 0.95)
 
             # 3. Sağ tarafta çerçeveli 1:1 KESİT A-A (Gerçek 1:1 mm Kıvrılmış Görünüm + Abkant Büküm Tablosu)
             sec_g = sec.get("section_1to1") or sec["section"]
@@ -2654,15 +2978,15 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 close=True,
                 dxfattribs=disp_line_attr,
             )
-            mode_lbl = "IC YUZEY OLCULERI" if sec.get("dim_mode") == "INNER" else "DIS YUZEY OLCULERI"
+            mode_lbl = "İÇ YÜZEY ÖLÇÜLERİ" if sec.get("dim_mode") == "INNER" else "DIŞ YÜZEY ÖLÇÜLERİ"
             msp.add_text(
-                f"KESIT A-A (1:1 OLCEK - {mode_lbl})",
+                f"KESİT A-A (1:1 ÖLÇEK - {mode_lbl})",
                 height=round(title_h, 2),
                 dxfattribs=disp_attr,
             ).set_placement((round(bx0 + 12.0, 2), round(by0 + box_h - row_h * 0.9, 2)))
-            poz_lbl = res.piece or os.path.splitext(res.filename)[0]
-            mat_lbl = res.material_new or res.material_old
-            bd0_tag = "  |  DUSUMSUZ ACINIM (BD=0)" if sec.get("bd_zero") else ""
+            poz_lbl = _clean_dxf_tr_text(res.piece or os.path.splitext(res.filename)[0])
+            mat_lbl = _clean_dxf_tr_text(res.material_new or res.material_old)
+            bd0_tag = "  |  DÜŞÜMSÜZ AÇINIM (BD=0)" if sec.get("bd_zero") else ""
             msp.add_text(
                 f"POZ: {poz_lbl}  |  {mat_lbl}  t={fmt_thk(sec['t'])} mm  |  Adet: {res.qty or '1'}  |  Boy: {fmt_mm(sec['bend_len'])} mm{bd0_tag}",
                 height=round(sub_h, 2),
@@ -2676,7 +3000,12 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             def _sp(pt: tuple[float, float]) -> tuple[float, float]:
                 return (round(sx_off + pt[0], 4), round(sy_off + pt[1], 4))
 
-            msp.add_lwpolyline([_sp(pt) for pt in sec_g["thick_poly"]], close=True, dxfattribs=disp_line_attr)
+            _emit_section_profile_dxf(
+                msp, sec_g, _sp,
+                wall_attr=disp_line_attr,
+                gizli_attr={"layer": "DISPLAY", "color": 8, "linetype": "CONTINUOUS"},
+                center_attr={"layer": "DISPLAY", "color": 30, "linetype": "CONTINUOUS"},
+            )
 
             # Kol boyları — seçili dış/iç yüzey köşelerinden 1:1 CAD ölçü çizgisi
             for sg in sec_g["segments"]:
@@ -2693,8 +3022,8 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 cx_c, cy_c = _sp(crn["pt"])
                 ox_c, oy_c = crn["out_dir"]
                 tag = f"B{crn['index']}:" if len(sec_g["corners"]) > 1 else ""
-                dw = "YUK" if crn["dir_up"] else "ASG"
-                c_lbl = f"{tag}{dw} {format_angle_val(crn['bend_angle'])}° (IC {format_angle_val(crn['inner_angle'])}°)"
+                dw = "YUK" if crn["dir_up"] else "AŞG"
+                c_lbl = f"{tag}{dw} {format_angle_val(crn['bend_angle'])}° (İÇ {format_angle_val(crn['inner_angle'])}°)"
                 msp.add_line((cx_c, cy_c), (round(cx_c + ox_c * sub_h * 3.0, 3), round(cy_c + oy_c * sub_h * 3.0, 3)), dxfattribs=disp_line_attr)
                 if ox_c <= -0.15:
                     c_align = TextEntityAlignment.MIDDLE_RIGHT
@@ -2710,18 +3039,18 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             msp.add_line((bx0, round(by0 + tab_area_h, 2)), (bx0 + box_w, round(by0 + tab_area_h, 2)), dxfattribs=disp_line_attr)
             ty_cur = by0 + tab_area_h - row_h * 0.85
             msp.add_text(
-                f"ABKANT BUKUM TABLOSU ({sec['primary_chain']['label']})",
+                f"ABKANT BÜKÜM TABLOSU ({sec['primary_chain']['label']})",
                 height=round(sub_h * 0.95, 2),
                 dxfattribs=disp_attr,
             ).set_placement((round(bx0 + 12.0, 2), round(ty_cur, 2)))
             ty_cur -= row_h
             for row in sec["schedule"]:
-                dw_full = "YUKARI" if row["dir_up"] else "ASAGI"
-                alt_txt = f" | Diger kenar: {fmt_mm(row['alt_from_start'])} / {fmt_mm(row['alt_from_end'])}" if row["alt_from_start"] is not None else ""
+                dw_full = "YUKARI" if row["dir_up"] else "AŞAĞI"
+                alt_txt = f" | Diğer kenar: {fmt_mm(row['alt_from_start'])} / {fmt_mm(row['alt_from_end'])}" if row["alt_from_start"] is not None else ""
                 r_txt = (
-                    f"B{row['index']}: Kenardan {fmt_mm(row['from_start'])} / Karsi {fmt_mm(row['from_end'])} mm"
+                    f"B{row['index']}: Kenardan {fmt_mm(row['from_start'])} / Karşı {fmt_mm(row['from_end'])} mm"
                     f"  |  {dw_full} {format_angle_val(row['bend_angle'])}°"
-                    f" (Ic: {format_angle_val(row['inner_angle'])}°){alt_txt}"
+                    f" (İç: {format_angle_val(row['inner_angle'])}°){alt_txt}"
                 )
                 msp.add_text(r_txt, height=round(sub_h * 0.88, 2), dxfattribs=disp_attr).set_placement(
                     (round(bx0 + 12.0, 2), round(ty_cur, 2))
@@ -2801,14 +3130,14 @@ def export_overview_dxf(
     categories: list[tuple[str, list[PartResult]]] = []
     for thk_val in sorted(plate_groups.keys()):
         grp = sorted(plate_groups[thk_val], key=lambda r: _natural_sort_key(r.piece or r.filename))
-        title = f"{fmt_thk(thk_val)} mm DUZ SAC" if thk_val > 0 else "DIGER DUZ SAC"
+        title = f"{fmt_thk(thk_val)} mm DÜZ SAC" if thk_val > 0 else "DİĞER DÜZ SAC"
         categories.append((title, grp))
     if bent_list:
         bent_sorted = sorted(
             bent_list,
             key=lambda r: (round(float(r.thickness or 0.0), 3), _natural_sort_key(r.piece or r.filename)),
         )
-        categories.append(("BUKUMLU PLAKALAR", bent_sorted))
+        categories.append(("BÜKÜMLÜ PLAKALAR", bent_sorted))
 
     # Her kategori için hücreleri ve satır yerleşimini hesapla (1:1 ölçek!)
     built_cats: list[dict] = []
@@ -2829,21 +3158,21 @@ def export_overview_dxf(
             hdr_h = max(9.0, min(36.0, ref_dim * 0.055))
             sub_h = hdr_h * 0.72
 
-            poz = sanitize_mark_text(r.piece or os.path.splitext(r.filename)[0]) or "PARCA"
+            poz = _clean_dxf_tr_text(r.piece or os.path.splitext(r.filename)[0]) or "PARÇA"
             qty_i = max(1, parse_qty_int(r.qty, default=1))
-            mat = sanitize_mark_text(r.material_new or r.material_old or "MS") or "MS"
+            mat = _clean_dxf_tr_text(r.material_new or r.material_old or "MS") or "MS"
             thk_s = fmt_thk(r.thickness) if r.thickness else "?"
             line1 = f"POZ: {poz}  |  ADET: {qty_i}"
             if r.kind == KIND_BENT:
                 bends_r = (r.bend_info or {}).get("bends") or []
                 b_sum = ", ".join(
-                    f"{'YUK' if b.angle >= 0 else 'ASG'} {format_angle_val(b.angle)}°"
+                    f"{'YUK' if b.angle >= 0 else 'AŞG'} {format_angle_val(b.angle)}°"
                     for b in bends_r
                 )
                 b_part = f"  |  {b_sum}" if b_sum else ""
-                line2 = f"BUKUMLU t={thk_s}mm  |  {mat}  |  {fmt_mm(pw)} x {fmt_mm(ph)} mm{b_part}"
+                line2 = f"BÜKÜMLÜ t={thk_s}mm  |  {mat}  |  {fmt_mm(pw)} × {fmt_mm(ph)} mm{b_part}"
             else:
-                line2 = f"t={thk_s}mm  |  {mat}  |  {fmt_mm(pw)} x {fmt_mm(ph)} mm"
+                line2 = f"t={thk_s}mm  |  {mat}  |  {fmt_mm(pw)} × {fmt_mm(ph)} mm"
 
             est_hdr_w = max(len(line1) * hdr_h * 0.72, len(line2) * sub_h * 0.66)
             left_pad = dim_h * 4.8 + 12.0
@@ -2860,7 +3189,7 @@ def export_overview_dxf(
             if r.kind == KIND_BENT and s.bend_section_only:
                 v3_data = compute_bent_3views_data(r, dim_mode=s.section_dim_mode)
                 if v3_data:
-                    line2 = f"BUKUMLU SADECE KESIT (3 GORUNUS)  |  t={thk_s}mm  |  {mat}  |  Boy: {fmt_mm(v3_data['bend_len'])} mm"
+                    line2 = f"BÜKÜMLÜ SADECE KESİT (3 GÖRÜNÜŞ)  |  t={thk_s}mm  |  {mat}  |  Boy: {fmt_mm(v3_data['bend_len'])} mm"
                     est_hdr_w = max(len(line1) * hdr_h * 0.72, len(line2) * sub_h * 0.66)
                     cell_w = max(v3_data["total_w"] + 40.0, est_hdr_w + 36.0)
                     cell_h = v3_data["total_h"] + 30.0 + hdr_band_h
@@ -2980,16 +3309,16 @@ def export_overview_dxf(
     # En üstte Genel Proje Özeti Başlığı (BASLIK katmanı)
     main_title_h = max(48.0, min(130.0, max_cat_w * 0.024))
     main_sub_h = main_title_h * 0.62
-    proj_s = sanitize_mark_text(project_name) if project_name else "LYTA NEST"
+    proj_s = _clean_dxf_tr_text(project_name) if project_name else "LYTA NEST"
     date_s = datetime.now().strftime("%d.%m.%Y")
     top_y = total_stack_h + max(100.0, main_title_h * 1.6)
     msp.add_text(
-        "TUM KESIMLER OZETI (1:1 OLCEK)",
+        "TÜM KESİMLER ÖZETİ (1:1 ÖLÇEK)",
         height=round(main_title_h, 2),
         dxfattribs=baslik_attr,
     ).set_placement((0.0, round(top_y + main_sub_h * 1.8, 2)))
     msp.add_text(
-        f"PROJE: {proj_s}  |  TARIH: {date_s}  |  KATEGORI: {len(built_cats)}  |  POZ: {total_poz}  |  TOPLAM ADET: {total_qty}",
+        f"PROJE: {proj_s}  |  TARİH: {date_s}  |  KATEGORİ: {len(built_cats)}  |  POZ: {total_poz}  |  TOPLAM ADET: {total_qty}",
         height=round(main_sub_h, 2),
         dxfattribs=baslik_attr,
     ).set_placement((0.0, round(top_y, 2)))
@@ -3190,9 +3519,9 @@ def export_overview_dxf(
                     def _sp_ov(pt: tuple[float, float]) -> tuple[float, float]:
                         return (round(sx_off + pt[0], 4), round(sy_off + pt[1], 4))
 
-                    dim_lbl = "IC" if s.section_dim_mode == "INNER" else "DIS"
+                    dim_lbl = "İÇ ÖLÇÜ" if s.section_dim_mode == "INNER" else "DIŞ ÖLÇÜ"
                     t_sec = msp.add_text(
-                        f"KESIT A-A (1:1 · {dim_lbl} OLCU)",
+                        f"KESİT A-A (1:1 - {dim_lbl})",
                         height=round(sec_th * 0.92, 2),
                         dxfattribs=etiket_attr,
                     )
@@ -3201,10 +3530,11 @@ def export_overview_dxf(
                         align=TextEntityAlignment.MIDDLE_CENTER,
                     )
 
-                    msp.add_lwpolyline(
-                        [_sp_ov(pt) for pt in sec1["thick_poly"]],
-                        close=True,
-                        dxfattribs=kesit_attr,
+                    _emit_section_profile_dxf(
+                        msp, sec1, _sp_ov,
+                        wall_attr=kesit_attr,
+                        gizli_attr=gizli_attr,
+                        center_attr=isaret_attr,
                     )
 
                     for sg in sec1["segments"]:
@@ -3223,7 +3553,7 @@ def export_overview_dxf(
                         cx_c, cy_c = _sp_ov(crn["pt"])
                         ox_c, oy_c = crn["out_dir"]
                         tag = f"B{crn['index']}:" if len(sec1["corners"]) > 1 else ""
-                        c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° (IC {format_angle_val(crn['inner_angle'])}°)"
+                        c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° (İÇ {format_angle_val(crn['inner_angle'])}°)"
                         msp.add_line(
                             (cx_c, cy_c),
                             (round(cx_c + ox_c * sec_th * 2.8, 3), round(cy_c + oy_c * sec_th * 2.8, 3)),

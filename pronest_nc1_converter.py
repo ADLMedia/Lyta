@@ -32,7 +32,7 @@ import pronest_pdf  # noqa: E402
 
 APP_SHORT = "Lyta"
 APP_NAME = "Lyta Nest Converter"
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.0.1"
 
 DEFAULT_DIRS: list[str] = []
 
