@@ -1,0 +1,19 @@
+# Değişiklik Günlüğü (Changelog)
+
+Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
+
+## [1.0.0] - 2026-12-18
+
+İlk kararlı sürüm (GitHub Release — tek dosya portable `Lyta.exe`).
+
+### Eklenenler
+- **Bükümlülerde Sadece 3 Görünüş + Kesit Modu:** Bükümlü parçalarda düz açınım (`CUT`) üretmeden, 1:1 ölçekli **Üst Görünüş, Ön Görünüş, Kesit A-A** ve **`A-A` kesit işaretleri** oluşturma seçeneği (hem tekil DXF'te hem `tum_kesimler.dxf` içinde).
+- **Tüm Kesimler Özet DXF (`tum_kesimler.dxf`):** Tüm düz sacları kalınlıklarına göre, bükümlüleri ayrı `BUKUMLU PLAKALAR` çerçevesinde toplayan; 1:1 ebatlı, poz/adet başlıklı, dış ölçülü ve her eleman tipi ayrı layer/renkte toplu özet DXF ihracı.
+- **Kalınlık ve Bükümlü Alt Klasörleme:** DXF çıktılarını kalınlığa göre (`2mm\`, `5mm\`, `8mm\`, `10mm\`, …) ve bükümlüleri ayrı `Bukumlu\` klasörüne ayırma modu.
+- **1:1 Ölçekli DXF Kesitleri:** Tekil DXF ve özet DXF içindeki tüm açınım ve `KESİT A-A` çizimleri gerçek 1:1 mm ölçekli ve gerçek et kalınlıklı olarak üretilir.
+- **Dönüştürmeden Adet Düzenleme:** Ana tablodaki **Adet** hücresine çift tıklayarak veya parça panelinden adet güncelleme; `0` ve altına çekilen parçaların tüm çıktılardan (DXF, NC1, PDF, CSV) otomatik hariç tutulması.
+- **Esnek Büküm Açınımı ve Düşüm Kontrolü:** Tekla `L` profilleri ve `KA` bloklu bükümlü plakalar için DIN 6935 / K-faktörü / sabit düşüm hesapları ve düşümü tamamen kapatma (`BD = 0 mm`, tam dış kol toplamı) seçeneği.
+- **A4 Abkant Büküm Föyü (`abkant_bukum_foyu.pdf`):** Bükümlü parçalar için dış/iç yüzey ölçülü `KESİT A-A`, büküm açısı ve abkant iç açısı tablosu içeren çok sayfalı A4 yatay PDF çıktısı.
+- **DXF Dosya Adı Özelleştirme:** Dosya adında malzeme bilgisini (`MS` / `SS` / `AL`) ekleme/çıkarma seçeneği ve canlı örnek önizlemesi.
+- **Lazer Markalama:** Poz numarası, proje adı, özel yazı ve kesik/düz büküm çizgisi (`MARK`, `SCRIBE`, `2` katmanları; vektör çizgi veya DXF TEXT).
+- **Taşınabilir (Portable) Yapı:** Tek dosya `Lyta.exe` ve isteğe bağlı `Lyta.exe` yanında yerel `settings.json` desteği.
