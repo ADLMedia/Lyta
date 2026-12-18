@@ -1,8 +1,5 @@
 """
-Lyta Nest Converter - Arayüz (PySide6)
-
-Akış: Kaynak klasör seç -> dosyalar otomatik analiz edilir (dosyalara henüz
-yazılmaz) -> tabloda ve Parça sekmesinde sonucu/uyarıları kontrol et -> "Dönüştür".
+Lyta UI — Ana pencere (PySide6) ve uygulama başlatıcısı.
 """
 from __future__ import annotations
 
@@ -13,955 +10,55 @@ import sys
 import traceback
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QItemSelectionModel, QPointF, QRectF, QTimer
-from PySide6.QtGui import (
-    QAction, QColor, QFont, QIcon, QPainter, QPainterPath, QPalette, QPen, QPixmap,
-)
+from PySide6.QtCore import Qt, QItemSelectionModel, QTimer
+from PySide6.QtGui import QAction, QColor, QFont
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox,
-    QDialog, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QHBoxLayout,
-    QHeaderView, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
-    QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QScrollArea,
-    QSizePolicy, QSpinBox, QSplitter, QStyledItemDelegate, QTableWidget,
-    QTableWidgetItem, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+    QAbstractItemView,
+    QApplication,
+    QButtonGroup,
+    QCheckBox,
+    QComboBox,
+    QDoubleSpinBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QMainWindow,
+    QMenu,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QRadioButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QSplitter,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
 )
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import pronest_core as core  # noqa: E402
-import pronest_pdf  # noqa: E402
-
-APP_SHORT = "Lyta"
-APP_NAME = "Lyta Nest Converter"
-APP_VERSION = "1.0.1"
+from lyta import APP_NAME, APP_SHORT, APP_VERSION, core
+from lyta.engine import LytaEngine
+from lyta.ui.dialogs import ConvertSummaryDialog, ask_confirm, show_info, show_warn
+from lyta.ui.theme import C, KIND_META, app_icon, apply_light_palette, build_qss
+from lyta.ui.widgets import COLS, QTY_COL, NumItem, PartPreview, QtyDelegate, StatChip, card, hint
 
 DEFAULT_DIRS: list[str] = []
-
-
-def resource_path(name: str) -> str:
-    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(base, name)
-
-
-# --------------------------------------------------------------------------- #
-# Tema & terimler
-# --------------------------------------------------------------------------- #
-C = {
-    "bg": "#f3f5f8",
-    "panel": "#ffffff",
-    "border": "#dde2ea",
-    "text": "#1f2937",
-    "muted": "#6b7280",
-    "header": "#14213d",
-    "accent": "#1d63d8",
-    "accent_h": "#1752b6",
-    "plate": "#0f766e",
-    "bent": "#7c3aed",
-    "manual": "#b45309",
-    "warn": "#d97706",
-    "skip": "#9ca3af",
-    "error": "#dc2626",
-    "ok": "#16a34a",
-}
-
-KIND_META = {
-    core.KIND_PLATE: ("Düz sac", C["plate"]),
-    core.KIND_BENT: ("Bükümlü", C["bent"]),
-    core.KIND_MANUAL: ("Kontrol gerekli", C["manual"]),
-    core.KIND_SKIP: ("Atlanacak", C["skip"]),
-    core.KIND_ERROR: ("Hata", C["error"]),
-}
-
-QSS = f"""
-* {{ font-family: 'Segoe UI'; font-size: 9.5pt; color: {C['text']}; }}
-QMainWindow, #Central {{ background: {C['bg']}; }}
-#Header {{ background: {C['header']}; }}
-#Header QLabel {{ color: #ffffff; }}
-#AppTitle {{ font-size: 14pt; font-weight: 600; }}
-#AppSub {{ color: #a9b4c8; font-size: 9pt; }}
-#Header QLineEdit {{
-    background: #22304f; color: #ffffff; border: 1px solid #33456b;
-    border-radius: 6px; padding: 6px 10px; selection-background-color: {C['accent']};
-}}
-#Header QPushButton {{
-    background: #22304f; color: #ffffff; border: 1px solid #33456b;
-    border-radius: 6px; padding: 6px 14px;
-}}
-#Header QPushButton:hover {{ background: #2c3d63; }}
-
-#Card {{ background: {C['panel']}; border: 1px solid {C['border']}; border-radius: 8px; }}
-#CardTitle {{ font-weight: 600; font-size: 10pt; }}
-#Muted {{ color: {C['muted']}; }}
-#Hint {{ color: {C['muted']}; font-size: 8.5pt; }}
-
-QPushButton {{
-    background: #ffffff; border: 1px solid {C['border']}; border-radius: 6px; padding: 6px 14px;
-}}
-QPushButton:hover {{ background: #f0f3f8; }}
-QPushButton:disabled {{ color: #a0a7b4; }}
-#Primary {{
-    background: {C['accent']}; color: #ffffff; border: none; font-weight: 600;
-    padding: 9px 26px; font-size: 10.5pt;
-}}
-#Primary:hover {{ background: {C['accent_h']}; }}
-#Primary:disabled {{ background: #9fb8e6; color: #eef3fb; }}
-QPushButton#SegBtn {{
-    background: #ffffff; border: 1px solid {C['border']}; border-radius: 6px;
-    padding: 5px 12px; color: {C['text']}; font-weight: 500;
-}}
-QPushButton#SegBtn:hover {{ background: #eef3fb; border-color: #b7ccf2; }}
-QPushButton#SegBtn:checked {{
-    background: {C['accent']}; border-color: {C['accent']}; color: #ffffff; font-weight: 600;
-}}
-QPushButton#SecBtn {{
-    background: #ffffff; border: 1px solid {C['border']}; border-radius: 5px;
-    padding: 2px 9px; font-size: 8.5pt; color: {C['muted']};
-}}
-QPushButton#SecBtn:hover {{ background: #eef3fb; color: {C['text']}; }}
-QPushButton#SecBtn:checked {{
-    background: #e3ebfb; border-color: {C['accent']}; color: {C['accent']}; font-weight: 600;
-}}
-
-QToolButton#Filter {{
-    background: transparent; border: 1px solid transparent; border-radius: 14px;
-    padding: 4px 12px; color: {C['muted']};
-}}
-QToolButton#Filter:hover {{ background: #e8edf5; }}
-QToolButton#Filter:checked {{ background: #e3ebfb; color: {C['accent']}; border-color: #c4d5f5; font-weight: 600; }}
-
-QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox {{
-    background: #ffffff; border: 1px solid {C['border']}; border-radius: 6px; padding: 5px 8px;
-}}
-QComboBox {{ padding: 5px 26px 5px 8px; }}
-QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus {{ border-color: {C['accent']}; }}
-QComboBox::drop-down {{
-    subcontrol-origin: padding; subcontrol-position: center right; width: 24px; border: none;
-}}
-QComboBox::down-arrow {{ image: url(%ARROW%); width: 10px; height: 10px; }}
-QAbstractSpinBox::up-button, QAbstractSpinBox::down-button {{ width: 0px; border: none; }}
-QAbstractSpinBox::up-arrow, QAbstractSpinBox::down-arrow {{ width: 0px; height: 0px; }}
-QLineEdit:disabled, QComboBox:disabled, QDoubleSpinBox:disabled, QSpinBox:disabled {{ background: #f3f4f6; color: #9ca3af; }}
-
-QTableWidget {{
-    background: #ffffff; border: none; gridline-color: #eef1f5;
-    selection-background-color: #e3ebfb; selection-color: {C['text']};
-    alternate-background-color: #fafbfd;
-}}
-QHeaderView::section {{
-    background: #f7f9fc; border: none; border-bottom: 1px solid {C['border']};
-    padding: 7px 8px; font-weight: 600; color: {C['muted']};
-}}
-QTabWidget::pane {{ border: none; background: {C['panel']}; }}
-QTabBar::tab {{
-    background: transparent; padding: 9px 16px; color: {C['muted']};
-    border-bottom: 2px solid transparent;
-}}
-QTabBar::tab:selected {{ color: {C['accent']}; border-bottom-color: {C['accent']}; font-weight: 600; }}
-QTabBar::tab:hover {{ color: {C['text']}; }}
-
-QGroupBox {{ border: none; }}
-QProgressBar {{
-    background: #e7ebf1; border: none; border-radius: 4px; height: 8px; text-align: center;
-}}
-QProgressBar::chunk {{ background: {C['accent']}; border-radius: 4px; }}
-QPlainTextEdit {{ background: #0f172a; color: #e2e8f0; border: none; font-family: Consolas; font-size: 9pt; }}
-QScrollArea {{ border: none; background: transparent; }}
-QSplitter::handle {{ background: {C['bg']}; }}
-QCheckBox, QRadioButton {{ spacing: 7px; }}
-QCheckBox::indicator, QRadioButton::indicator {{
-    width: 15px; height: 15px; border: 1px solid #b6bfcc; background: #ffffff;
-}}
-QCheckBox::indicator {{ border-radius: 4px; }}
-QRadioButton::indicator {{ border-radius: 8px; }}
-QCheckBox::indicator:hover, QRadioButton::indicator:hover {{ border-color: {C['accent']}; }}
-QCheckBox::indicator:checked {{
-    background: {C['accent']}; border-color: {C['accent']}; image: url(%CHECK%);
-}}
-QRadioButton::indicator:checked {{
-    border: 1px solid {C['accent']};
-    background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
-        stop:0 {C['accent']}, stop:0.45 {C['accent']}, stop:0.55 #ffffff, stop:1 #ffffff);
-}}
-QCheckBox::indicator:disabled, QRadioButton::indicator:disabled {{ background: #f3f4f6; border-color: #d6dbe3; }}
-QCheckBox:disabled, QRadioButton:disabled {{ color: #a0a7b4; }}
-QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
-QScrollBar::handle:vertical {{ background: #cbd5e1; border-radius: 4px; min-height: 28px; }}
-QScrollBar::handle:vertical:hover {{ background: #94a3b8; }}
-QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ width: 0px; height: 0px; }}
-QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: transparent; }}
-QScrollBar:horizontal {{ background: transparent; height: 8px; margin: 2px; }}
-QScrollBar::handle:horizontal {{ background: #cbd5e1; border-radius: 4px; min-width: 28px; }}
-QScrollBar::handle:horizontal:hover {{ background: #94a3b8; }}
-QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0px; height: 0px; }}
-QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{ background: transparent; }}
-
-QDialog, QMessageBox {{ background: {C['bg']}; color: {C['text']}; }}
-QMenu {{ background: #ffffff; color: {C['text']}; border: 1px solid {C['border']}; border-radius: 6px; padding: 4px; }}
-QMenu::item {{ padding: 6px 14px; border-radius: 4px; color: {C['text']}; }}
-QMenu::item:selected {{ background: #e3ebfb; color: {C['accent']}; }}
-QComboBox QAbstractItemView {{
-    background: #ffffff; color: {C['text']}; border: 1px solid {C['border']};
-    selection-background-color: #e3ebfb; selection-color: {C['text']}; outline: 0;
-}}
-QToolTip {{ background: {C['header']}; color: #ffffff; border: none; padding: 5px 8px; border-radius: 4px; }}
-#DialogHeader {{ background: {C['header']}; }}
-#DialogHeader QLabel {{ color: #ffffff; }}
-#DialogFooter {{ background: #ffffff; border-top: 1px solid {C['border']}; }}
-"""
-
-
-def apply_light_palette(app: QApplication) -> None:
-    """Windows koyu modu açıkken bile uygulamanın açık temasını korur."""
-    pal = QPalette()
-    pal.setColor(QPalette.Window, QColor(C["bg"]))
-    pal.setColor(QPalette.WindowText, QColor(C["text"]))
-    pal.setColor(QPalette.Base, QColor("#ffffff"))
-    pal.setColor(QPalette.AlternateBase, QColor("#fafbfd"))
-    pal.setColor(QPalette.Text, QColor(C["text"]))
-    pal.setColor(QPalette.Button, QColor("#ffffff"))
-    pal.setColor(QPalette.ButtonText, QColor(C["text"]))
-    pal.setColor(QPalette.ToolTipBase, QColor("#ffffff"))
-    pal.setColor(QPalette.ToolTipText, QColor(C["text"]))
-    pal.setColor(QPalette.Highlight, QColor(C["accent"]))
-    pal.setColor(QPalette.HighlightedText, QColor("#ffffff"))
-    pal.setColor(QPalette.PlaceholderText, QColor(C["skip"]))
-    app.setPalette(pal)
-
-
-def build_qss() -> str:
-    """Onay işareti ve combobox ok görsellerini üretip stil sayfasına yerleştirir."""
-    import tempfile
-    tmp = tempfile.gettempdir()
-    path = os.path.join(tmp, "pronest_nc1_check.png")
-    pm = QPixmap(30, 30)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setPen(QPen(QColor("#ffffff"), 4.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    pth = QPainterPath()
-    pth.moveTo(7, 15.5)
-    pth.lineTo(12.5, 21)
-    pth.lineTo(23, 9)
-    p.drawPath(pth)
-    p.end()
-    pm.save(path)
-
-    arrow_path = os.path.join(tmp, "pronest_nc1_chevron.png")
-    apm = QPixmap(20, 20)
-    apm.fill(Qt.transparent)
-    ap = QPainter(apm)
-    ap.setRenderHint(QPainter.Antialiasing)
-    ap.setPen(QPen(QColor("#6b7280"), 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    apth = QPainterPath()
-    apth.moveTo(5, 7.5)
-    apth.lineTo(10, 12.5)
-    apth.lineTo(15, 7.5)
-    ap.drawPath(apth)
-    ap.end()
-    apm.save(arrow_path)
-
-    return (
-        QSS.replace("%CHECK%", path.replace("\\", "/"))
-        .replace("%ARROW%", arrow_path.replace("\\", "/"))
-    )
-
-
-def app_icon() -> QIcon:
-    ico = resource_path("app.ico")
-    if os.path.exists(ico):
-        return QIcon(ico)
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.transparent)
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor(C["accent"]))
-    p.setPen(Qt.NoPen)
-    p.drawRoundedRect(4, 4, 56, 56, 12, 12)
-    p.setPen(QPen(QColor("#ffffff"), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    path = QPainterPath()
-    path.moveTo(20, 16)
-    path.lineTo(20, 46)
-    path.lineTo(46, 46)
-    p.drawPath(path)
-    p.end()
-    return QIcon(pm)
-
-
-# --------------------------------------------------------------------------- #
-# Önizleme çizimi
-# --------------------------------------------------------------------------- #
-class PartPreview(QWidget):
-    def __init__(self):
-        super().__init__()
-        self.geo: dict | None = None
-        self.sec: dict | None = None
-        self.vector_preview = True
-        self.message = "Önizleme için listeden bir parça seçin"
-        self.setMinimumHeight(174)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-
-    def set_part(self, res: core.PartResult | None, vector_preview: bool = True, dim_mode: str = "OUTER"):
-        self.vector_preview = vector_preview
-        self.geo = core.preview_geometry(res) if res else None
-        self.sec = core.compute_bend_section_data(res, dim_mode=dim_mode) if (res and res.kind == core.KIND_BENT) else None
-        if res is None:
-            self.message = "Önizleme için listeden bir parça seçin"
-        elif self.geo is None:
-            self.message = "Bu parça için önizleme yok\n" + (res.note or "")
-        self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        p.fillRect(self.rect(), QColor("#fbfcfe"))
-        p.setPen(QPen(QColor("#eef1f6"), 1))
-        for x in range(0, self.width(), 20):
-            p.drawLine(x, 0, x, self.height())
-        for y in range(0, self.height(), 20):
-            p.drawLine(0, y, self.width(), y)
-
-        if not self.geo:
-            p.setPen(QColor(C["muted"]))
-            p.drawText(self.rect(), Qt.AlignCenter, self.message)
-            return
-
-        split_mode = (self.sec is not None) and (self.width() >= 360)
-        flat_w = int(self.width() * 0.64) if split_mode else self.width()
-        flat_h = self.height()
-
-        if split_mode:
-            sec_box = QRectF(flat_w, 0, self.width() - flat_w, self.height())
-            p.fillRect(sec_box, QColor("#f8fafc"))
-            p.setPen(QPen(QColor(C["border"]), 1))
-            p.drawLine(flat_w, 0, flat_w, self.height())
-            p.setFont(QFont("Segoe UI", 8, QFont.DemiBold))
-            p.setPen(QColor(C["header"]))
-            sec_title = "Kıvrılmış kesit (İç yüzey)" if self.sec.get("dim_mode") == "INNER" else "Kıvrılmış kesit (Dış yüzey)"
-            p.drawText(QRectF(flat_w + 6, 4, sec_box.width() - 12, 16), Qt.AlignCenter, sec_title)
-            pronest_pdf.draw_folded_section(p, sec_box.adjusted(2, 18, -2, -2), self.sec, compact=True)
-
-        p.save()
-        p.setClipRect(QRectF(0, 0, flat_w, flat_h))
-
-        outer = self.geo["outer"]
-        xs = [pt[0] for pt in outer]
-        ys = [pt[1] for pt in outer]
-        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-        w, h = max(x1 - x0, 1e-3), max(y1 - y0, 1e-3)
-        rot90 = h > w * 2.2
-        vw, vh = (h, w) if rot90 else (w, h)
-        bends = self.geo.get("bends") or []
-        pad_l = 44
-        pad_r = 44 if (self.sec and (self.sec["axis"] == "Y" or rot90)) else 24
-        pad_t = 40 if self.sec else 28
-        pad_b = 42
-        sc = min((flat_w - pad_l - pad_r) / vw, (flat_h - pad_t - pad_b) / vh)
-        ox = pad_l + (flat_w - pad_l - pad_r - vw * sc) / 2
-        oy = pad_t + (flat_h - pad_t - pad_b + vh * sc) / 2
-
-        def m(x, y):
-            if rot90:
-                return QPointF(ox + (y - y0) * sc, oy - (x - x0) * sc)
-            return QPointF(ox + (x - x0) * sc, oy - (y - y0) * sc)
-
-        # dış kontur
-        path = QPainterPath(m(*outer[0]))
-        for pt in outer[1:]:
-            path.lineTo(m(*pt))
-        path.closeSubpath()
-        for inner in self.geo["inner"]:
-            ip = QPainterPath(m(*inner[0]))
-            for pt in inner[1:]:
-                ip.lineTo(m(*pt))
-            ip.closeSubpath()
-            path.addPath(ip)
-        path.setFillRule(Qt.OddEvenFill)
-        p.setBrush(QColor("#dbe6f7"))
-        p.setPen(QPen(QColor("#1e3a8a"), 1.6))
-        p.drawPath(path)
-
-        # delikler (uyarılı delikler turuncu çerçeveli)
-        warn_idx = self.geo.get("warn_hole_indices", set())
-        for idx, hole in enumerate(self.geo["holes"]):
-            is_warn = idx in warn_idx
-            edge_col = QColor(C["warn"]) if is_warn else QColor("#1e3a8a")
-            pen_w = 2.4 if is_warn else 1.3
-            r = hole.d / 2 * sc
-            c = m(hole.x, hole.y)
-            if hole.ex or hole.ey:
-                c2 = m(hole.x + hole.ex, hole.y + hole.ey)
-                sp = QPainterPath()
-                sp.moveTo(c)
-                sp.lineTo(c2)
-                p.save()
-                p.setPen(QPen(edge_col, 2 * r + pen_w * 2, Qt.SolidLine, Qt.RoundCap))
-                p.drawPath(sp)
-                p.setPen(QPen(QColor("#fef3c7" if is_warn else "#fbfcfe"), 2 * r, Qt.SolidLine, Qt.RoundCap))
-                p.drawPath(sp)
-                p.restore()
-            else:
-                p.setBrush(QColor("#fef3c7" if is_warn else "#fbfcfe"))
-                p.setPen(QPen(edge_col, pen_w))
-                p.drawEllipse(c, r, r)
-
-        # büküm çizgileri, açı rozetleri ve kol etiketleri
-        if bends:
-            b_mode = self.geo.get("bend_line_mode") or "KO_DASH"
-            line_col = QColor("#dc2626") if b_mode != "NONE" else QColor("#94a3b8")
-            badge_font = QFont("Segoe UI", 8, QFont.DemiBold)
-            p.setFont(badge_font)
-            fm = p.fontMetrics()
-            placed_badges: list[QRectF] = []
-
-            for idx, b in enumerate(bends, 1):
-                if b_mode == "KO_DASH" and b.segments:
-                    p.setPen(QPen(line_col, 2.0, Qt.SolidLine, Qt.RoundCap))
-                    for p1, p2 in b.segments:
-                        p.drawLine(m(*p1), m(*p2))
-                elif b_mode == "NONE":
-                    p.setPen(QPen(line_col, 1.3, Qt.DotLine))
-                    p.drawLine(m(b.x1, b.y1), m(b.x2, b.y2))
-                else:
-                    p.setPen(QPen(line_col, 1.6, Qt.DashLine))
-                    p.drawLine(m(b.x1, b.y1), m(b.x2, b.y2))
-
-                b_lbl = core.format_bend_label(
-                    b.angle, style="ui", index=(idx if len(bends) > 1 else None)
-                )
-                tw_b = fm.horizontalAdvance(b_lbl) + 10
-                th_b = fm.height() + 4
-                p1s, p2s = m(b.x1, b.y1), m(b.x2, b.y2)
-                smx = (p1s.x() + p2s.x()) / 2.0
-                smy = (p1s.y() + p2s.y()) / 2.0
-                horiz_screen = abs(p1s.y() - p2s.y()) < abs(p1s.x() - p2s.x())
-
-                if horiz_screen:
-                    side_y = -1.0 if smy > flat_h / 2.0 else 1.0
-                    bx_pos = max(8.0, min(smx - tw_b / 2.0, flat_w - tw_b - 8.0))
-                    by_pos = smy + side_y * (th_b / 2.0 + 7.0) - th_b / 2.0
-                else:
-                    bx_pos = max(6.0, min(smx - tw_b / 2.0, flat_w - tw_b - 6.0))
-                    by_pos = max(6.0, min(p1s.y(), p2s.y()) - th_b - 5.0)
-
-                brect = QRectF(bx_pos, by_pos, tw_b, th_b)
-                while any(brect.intersects(prev.adjusted(-2, -2, 2, 2)) for prev in placed_badges):
-                    brect.translate(0, th_b + 3 if horiz_screen else -(th_b + 3))
-                placed_badges.append(brect)
-
-                p.save()
-                p.setBrush(QColor(255, 255, 255, 238))
-                p.setPen(QPen(line_col, 1.0))
-                p.drawRoundedRect(brect, 4, 4)
-                p.setPen(QColor("#b91c1c") if b_mode != "NONE" else QColor("#64748b"))
-                p.drawText(brect, Qt.AlignCenter, b_lbl)
-                p.restore()
-
-        # Açınım üzerinde seri dayama ölçüleri (üst/alt/yan büküm aralıkları)
-        if self.sec:
-            p_ch = self.sec["primary_chain"]
-            s_ch = self.sec["secondary_chain"]
-            dim_f = pronest_pdf._font(10)
-            dim_c = QColor(C["accent"])
-            if self.sec["axis"] == "X":
-                pts_1 = [m(v, y1) for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
-                n_1 = QPointF(0.0, -1.0) if not rot90 else QPointF(1.0, 0.0)
-                pronest_pdf._draw_chain_dim(p, pts_1, p_ch["segments"], n_1, 12.0, dim_c, dim_f)
-                if s_ch:
-                    pts_2 = [m(v, y0) for v in ([s_ch["start"]] + s_ch["cuts"] + [s_ch["end"]])]
-                    n_2 = QPointF(0.0, 1.0) if not rot90 else QPointF(-1.0, 0.0)
-                    pronest_pdf._draw_chain_dim(p, pts_2, s_ch["segments"], n_2, 12.0, QColor(C["plate"]), dim_f)
-            else:
-                pts_1 = [m(x1, v) for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
-                n_1 = QPointF(1.0, 0.0) if not rot90 else QPointF(0.0, -1.0)
-                pronest_pdf._draw_chain_dim(p, pts_1, p_ch["segments"], n_1, 12.0, dim_c, dim_f)
-
-        # lazer yazısı ve opsiyonel açılı markalama yazıları (SI / DXF markalama)
-        all_marks = []
-        if self.geo.get("mark"):
-            all_marks.append(self.geo["mark"])
-        all_marks.extend(self.geo.get("angle_marks") or [])
-        for mark in all_marks:
-            if not mark or not mark.get("rect"):
-                continue
-            rx0, ry0, rx1, ry1 = mark["rect"]
-            c_a, c_b = m(rx0, ry0), m(rx1, ry1)
-            box_rect = QRectF(c_a, c_b).normalized()
-            p.save()
-            p.setBrush(QColor(15, 118, 110, 26))
-            p.setPen(QPen(QColor("#0f766e"), 1.0, Qt.DotLine))
-            p.drawRoundedRect(box_rect, 3, 3)
-
-            dxf_txt = mark.get("dxf_text") or mark["text"]
-            if self.vector_preview:
-                strokes = core.build_vector_text_strokes(
-                    dxf_txt,
-                    float(mark["x"]),
-                    float(mark["y"]),
-                    float(mark["height"]),
-                    float(mark.get("angle", 0.0)),
-                    bounds=(x0, y0, x1, y1),
-                )
-                p.setPen(QPen(QColor("#0f766e"), max(1.3, min(2.4, 0.14 * float(mark["height"]) * sc)),
-                              Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                for st in strokes:
-                    for i in range(len(st) - 1):
-                        p.drawLine(m(*st[i]), m(*st[i + 1]))
-            else:
-                fnt = QFont("Consolas")
-                fnt.setPixelSize(max(7, int(round(mark["height"] * sc * 0.95))))
-                fnt.setBold(True)
-                p.setFont(fnt)
-                p.setPen(QColor("#0f766e"))
-                disp_txt = mark["text"]
-                p.translate(box_rect.center())
-                draw_rot = -float(mark.get("angle", 0.0)) - (90.0 if rot90 else 0.0)
-                if abs(draw_rot) > 1e-3:
-                    p.rotate(draw_rot)
-                bw_s = max(box_rect.width(), box_rect.height())
-                bh_s = min(box_rect.width(), box_rect.height())
-                p.drawText(QRectF(-bw_s / 2.0, -bh_s / 2.0, bw_s, bh_s), Qt.AlignCenter, disp_txt)
-            p.restore()
-
-        if rot90:
-            p.save()
-            p.setFont(QFont("Segoe UI", 7.5))
-            p.setPen(QColor("#64748b"))
-            p.drawText(QRectF(8, 5, flat_w - 16, 16), Qt.AlignLeft | Qt.AlignVCenter, "↻ 90° yatay görünüm")
-            p.restore()
-
-        # dış ölçüler
-        p.setPen(QPen(QColor(C["muted"]), 1))
-        p.setFont(QFont("Segoe UI", 8.5))
-        if rot90:
-            bl, br, tl = m(x0, y0), m(x0, y1), m(x1, y0)
-        else:
-            bl, br, tl = m(x0, y0), m(x1, y0), m(x0, y1)
-        ydim = bl.y() + 20
-        p.drawLine(QPointF(bl.x(), ydim), QPointF(br.x(), ydim))
-        p.drawLine(QPointF(bl.x(), ydim - 4), QPointF(bl.x(), ydim + 4))
-        p.drawLine(QPointF(br.x(), ydim - 4), QPointF(br.x(), ydim + 4))
-        p.drawText(QRectF(bl.x(), ydim + 2, br.x() - bl.x(), 16), Qt.AlignCenter, core.fmt_mm(vw))
-        xdim = bl.x() - 20
-        p.drawLine(QPointF(xdim, tl.y()), QPointF(xdim, bl.y()))
-        p.drawLine(QPointF(xdim - 4, tl.y()), QPointF(xdim + 4, tl.y()))
-        p.drawLine(QPointF(xdim - 4, bl.y()), QPointF(xdim + 4, bl.y()))
-        p.save()
-        p.translate(xdim - 4, (tl.y() + bl.y()) / 2)
-        p.rotate(-90)
-        p.drawText(QRectF(-60, -16, 120, 14), Qt.AlignCenter, core.fmt_mm(vh))
-        p.restore()
-        p.restore()
-
-
-# --------------------------------------------------------------------------- #
-# Yardımcı widget'lar
-# --------------------------------------------------------------------------- #
-def card(title: str | None = None) -> tuple[QFrame, QVBoxLayout, QLabel | None]:
-    f = QFrame()
-    f.setObjectName("Card")
-    lay = QVBoxLayout(f)
-    lay.setContentsMargins(14, 12, 14, 12)
-    lay.setSpacing(8)
-    t_lbl = None
-    if title:
-        t_lbl = QLabel(title)
-        t_lbl.setObjectName("CardTitle")
-        lay.addWidget(t_lbl)
-    return f, lay, t_lbl
-
-
-def hint(text: str) -> QLabel:
-    l = QLabel(text)
-    l.setObjectName("Hint")
-    l.setWordWrap(True)
-    return l
-
-
-class StatChip(QFrame):
-    def __init__(self, label: str, color: str, on_click=None):
-        super().__init__()
-        self._color = color
-        self._on_click = on_click
-        self._active = False
-        if on_click is not None:
-            self.setCursor(Qt.PointingHandCursor)
-            self.setToolTip(f"{label.capitalize()} filtresini uygula")
-        self._apply_style()
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 6, 12, 6)
-        lay.setSpacing(7)
-        dot = QLabel()
-        dot.setFixedSize(10, 10)
-        dot.setStyleSheet(f"background: {color}; border-radius: 5px;")
-        self.value = QLabel("0")
-        self.value.setStyleSheet("font-weight: 700; font-size: 11pt;")
-        txt = QLabel(label)
-        txt.setStyleSheet(f"color: {C['muted']};")
-        txt.setMinimumWidth(txt.fontMetrics().horizontalAdvance(label) + 10)
-        lay.addWidget(dot)
-        lay.addWidget(self.value)
-        lay.addWidget(txt)
-
-    def _apply_style(self):
-        bg = "#eef4ff" if self._active else "#ffffff"
-        bd = self._color if self._active else C["border"]
-        bw = "1.5px" if self._active else "1px"
-        self.setStyleSheet(
-            f"StatChip {{ background: {bg}; border: {bw} solid {bd}; border-radius: 8px; }}"
-            "StatChip:hover { background: #f8fafc; }"
-            "StatChip QLabel { border: none; background: transparent; }"
-        )
-
-    def set_active(self, active: bool):
-        if self._active != active:
-            self._active = active
-            self._apply_style()
-
-    def mousePressEvent(self, e):
-        if self._on_click and e.button() == Qt.LeftButton:
-            self._on_click()
-        super().mousePressEvent(e)
-
-    def set(self, n: int):
-        self.value.setText(str(n))
-
-
-class NumItem(QTableWidgetItem):
-    """Sayısal sıralama yapan tablo hücresi."""
-    def __init__(self, text: str, value: float):
-        super().__init__(text)
-        self.setData(Qt.UserRole + 1, value)
-
-    def __lt__(self, other):
-        try:
-            return float(self.data(Qt.UserRole + 1)) < float(other.data(Qt.UserRole + 1))
-        except (TypeError, ValueError):
-            return super().__lt__(other)
-
-
-# --------------------------------------------------------------------------- #
-# Tek tasarım dilli diyaloglar
-# --------------------------------------------------------------------------- #
-_KIND_STYLE = {
-    "info": ("i", C["accent"]),
-    "ok": ("✓", C["ok"]),
-    "warn": ("!", C["warn"]),
-    "error": ("✗", C["error"]),
-}
-
-
-class LytaDialog(QDialog):
-    """Uygulamanın genel tasarım diliyle uyumlu bilgi / uyarı / onay penceresi."""
-    def __init__(
-        self,
-        parent: QWidget | None,
-        title: str,
-        message: str,
-        kind: str = "info",
-        yes_text: str = "Tamam",
-        no_text: str | None = None,
-    ):
-        super().__init__(parent)
-        self.setWindowTitle(APP_NAME)
-        self.setWindowIcon(app_icon())
-        self.setModal(True)
-        self.setMinimumWidth(420)
-        self.setMaximumWidth(560)
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-
-        # Üst lacivert başlık şeridi
-        hdr = QFrame()
-        hdr.setObjectName("DialogHeader")
-        hl = QHBoxLayout(hdr)
-        hl.setContentsMargins(16, 12, 16, 12)
-        hl.setSpacing(10)
-
-        sym, col = _KIND_STYLE.get(kind, _KIND_STYLE["info"])
-        badge = QLabel(sym)
-        badge.setFixedSize(26, 26)
-        badge.setAlignment(Qt.AlignCenter)
-        badge.setStyleSheet(
-            f"background:{col}; color:#ffffff; border-radius:13px; font-weight:700; font-size:10.5pt;"
-        )
-        hl.addWidget(badge)
-
-        t_lbl = QLabel(title)
-        t_lbl.setStyleSheet("color:#ffffff; font-size:11pt; font-weight:600;")
-        hl.addWidget(t_lbl, 1)
-
-        brand = QLabel(APP_SHORT)
-        brand.setStyleSheet("color:#a9b4c8; font-size:9pt; font-weight:600;")
-        hl.addWidget(brand)
-        root.addWidget(hdr)
-
-        # Gövde
-        body = QWidget()
-        body.setStyleSheet(f"background:{C['bg']};")
-        bl = QVBoxLayout(body)
-        bl.setContentsMargins(16, 14, 16, 14)
-        box, box_lay, _ = card()
-        msg_lbl = QLabel(message)
-        msg_lbl.setWordWrap(True)
-        msg_lbl.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        msg_lbl.setStyleSheet(f"color:{C['text']}; font-size:9.5pt; line-height:1.35;")
-        box_lay.addWidget(msg_lbl)
-        bl.addWidget(box)
-        root.addWidget(body, 1)
-
-        # Alt buton şeridi
-        ftr = QFrame()
-        ftr.setObjectName("DialogFooter")
-        fl = QHBoxLayout(ftr)
-        fl.setContentsMargins(16, 10, 16, 10)
-        fl.setSpacing(8)
-        fl.addStretch(1)
-        if no_text:
-            btn_no = QPushButton(no_text)
-            btn_no.setCursor(Qt.PointingHandCursor)
-            btn_no.clicked.connect(self.reject)
-            fl.addWidget(btn_no)
-        btn_yes = QPushButton(yes_text)
-        btn_yes.setObjectName("Primary")
-        btn_yes.setCursor(Qt.PointingHandCursor)
-        btn_yes.setDefault(True)
-        btn_yes.clicked.connect(self.accept)
-        fl.addWidget(btn_yes)
-        root.addWidget(ftr)
-
-
-class ConvertSummaryDialog(QDialog):
-    """Dönüştürme tamamlandığında gösterilen özet penceresi."""
-    def __init__(
-        self,
-        parent: QWidget | None,
-        *,
-        ok: int,
-        err: int,
-        plate_cnt: int,
-        bent_cnt: int,
-        manual_cnt: int,
-        skip_cnt: int,
-        out_dir: str | None,
-        backup: bool,
-        fmt_label: str = "",
-        csv_path: str | None = None,
-        pdf_path: str | None = None,
-        pdf_pages: int = 0,
-        overview_path: str | None = None,
-    ):
-        super().__init__(parent)
-        self.open_requested = False
-        self.pdf_path = pdf_path
-        self.overview_path = overview_path
-        self.setWindowTitle(APP_NAME)
-        self.setWindowIcon(app_icon())
-        self.setModal(True)
-        self.setMinimumWidth(520)
-
-        root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(0)
-
-        # Başlık şeridi
-        hdr = QFrame()
-        hdr.setObjectName("DialogHeader")
-        hl = QHBoxLayout(hdr)
-        hl.setContentsMargins(18, 14, 18, 14)
-        hl.setSpacing(12)
-
-        has_err = err > 0
-        sym, col = ("!", C["warn"]) if has_err else ("✓", C["ok"])
-        badge = QLabel(sym)
-        badge.setFixedSize(30, 30)
-        badge.setAlignment(Qt.AlignCenter)
-        badge.setStyleSheet(
-            f"background:{col}; color:#ffffff; border-radius:15px; font-weight:700; font-size:12pt;"
-        )
-        hl.addWidget(badge)
-
-        tbox = QVBoxLayout()
-        tbox.setSpacing(1)
-        t_lbl = QLabel("Dönüştürme hatalarla tamamlandı" if has_err else "Dönüştürme tamamlandı")
-        t_lbl.setStyleSheet("color:#ffffff; font-size:11.5pt; font-weight:600;")
-        s_lbl = QLabel(APP_NAME)
-        s_lbl.setStyleSheet("color:#a9b4c8; font-size:8.5pt;")
-        tbox.addWidget(t_lbl)
-        tbox.addWidget(s_lbl)
-        hl.addLayout(tbox, 1)
-        root.addWidget(hdr)
-
-        # Gövde
-        body = QWidget()
-        body.setStyleSheet(f"background:{C['bg']};")
-        bl = QVBoxLayout(body)
-        bl.setContentsMargins(16, 14, 16, 14)
-        bl.setSpacing(10)
-
-        # 4 metrik kartı
-        mrow = QHBoxLayout()
-        mrow.setSpacing(10)
-        metrics = [
-            ("Yazılan", str(ok), C["ok"], f"{plate_cnt} düz sac · {bent_cnt} bükümlü"),
-            ("Hatalı", str(err), C["error"] if err else C["muted"], ""),
-            ("Kontrol", str(manual_cnt), C["manual"] if manual_cnt else C["muted"], ""),
-            ("Atlanan", str(skip_cnt), C["muted"], ""),
-        ]
-        for label, val, mcol, sub_txt in metrics:
-            mc, ml, _ = card()
-            ml.setContentsMargins(12, 10, 12, 10)
-            ml.setSpacing(2)
-            v_lbl = QLabel(val)
-            v_lbl.setStyleSheet(f"color:{mcol}; font-size:17pt; font-weight:700;")
-            k_lbl = QLabel(label)
-            k_lbl.setStyleSheet(f"color:{C['text']}; font-size:9pt; font-weight:600;")
-            ml.addWidget(v_lbl)
-            ml.addWidget(k_lbl)
-            if sub_txt:
-                sub_l = QLabel(sub_txt)
-                sub_l.setStyleSheet(f"color:{C['muted']}; font-size:8pt;")
-                ml.addWidget(sub_l)
-            ml.addStretch(1)
-            mrow.addWidget(mc, 1)
-        bl.addLayout(mrow)
-
-        # Çıktı konumu kartı
-        oc, ol, _ = card()
-        ol.setContentsMargins(14, 10, 14, 10)
-        ol.setSpacing(3)
-        if fmt_label:
-            fl_lbl = QLabel(f"Format: <b>{fmt_label}</b>")
-            fl_lbl.setStyleSheet(f"color:{C['text']}; font-size:9pt;")
-            ol.addWidget(fl_lbl)
-        if out_dir:
-            ot = QLabel("Çıktı klasörü")
-            ot.setStyleSheet(f"color:{C['muted']}; font-size:8.5pt; font-weight:600;")
-            ov = QLabel(out_dir)
-            ov.setWordWrap(True)
-            ov.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            ov.setStyleSheet(f"color:{C['text']}; font-size:9pt;")
-            ol.addWidget(ot)
-            ol.addWidget(ov)
-        else:
-            ot = QLabel("Kaynak klasörüne yazıldı")
-            ot.setStyleSheet(f"color:{C['text']}; font-size:9.5pt; font-weight:600;")
-            ol.addWidget(ot)
-            if backup:
-                ob = QLabel("NC1 üzerine yazılırken .bak yedek dosyaları oluşturuldu")
-                ob.setStyleSheet(f"color:{C['muted']}; font-size:8.5pt;")
-                ol.addWidget(ob)
-        if csv_path:
-            oc_lbl = QLabel(f"Parça listesi: {os.path.basename(csv_path)}")
-            oc_lbl.setStyleSheet(f"color:{C['plate']}; font-size:8.5pt; font-weight:600;")
-            ol.addWidget(oc_lbl)
-        if overview_path:
-            ov_lbl = QLabel(f"Tüm kesimler DXF: {os.path.basename(overview_path)} (1:1 ölçek · kategorili)")
-            ov_lbl.setStyleSheet(f"color:{C['accent']}; font-size:8.5pt; font-weight:600;")
-            ol.addWidget(ov_lbl)
-        if pdf_path:
-            op_lbl = QLabel(f"Abkant büküm föyü: {os.path.basename(pdf_path)} ({pdf_pages} sayfa · A4)")
-            op_lbl.setStyleSheet(f"color:{C['bent']}; font-size:8.5pt; font-weight:600;")
-            ol.addWidget(op_lbl)
-        bl.addWidget(oc)
-        root.addWidget(body, 1)
-
-        # Alt buton şeridi
-        ftr = QFrame()
-        ftr.setObjectName("DialogFooter")
-        fl = QHBoxLayout(ftr)
-        fl.setContentsMargins(16, 10, 16, 10)
-        fl.setSpacing(8)
-        if out_dir or csv_path or pdf_path or overview_path:
-            btn_open = QPushButton("Çıktı klasörünü aç")
-            btn_open.setCursor(Qt.PointingHandCursor)
-            btn_open.clicked.connect(self._on_open)
-            fl.addWidget(btn_open)
-        if overview_path:
-            btn_ov = QPushButton("Özet DXF'i aç")
-            btn_ov.setCursor(Qt.PointingHandCursor)
-            btn_ov.clicked.connect(self._on_open_overview)
-            fl.addWidget(btn_ov)
-        if pdf_path:
-            btn_pdf = QPushButton("Abkant PDF'i aç")
-            btn_pdf.setCursor(Qt.PointingHandCursor)
-            btn_pdf.clicked.connect(self._on_open_pdf)
-            fl.addWidget(btn_pdf)
-        fl.addStretch(1)
-        btn_ok = QPushButton("Tamam")
-        btn_ok.setObjectName("Primary")
-        btn_ok.setCursor(Qt.PointingHandCursor)
-        btn_ok.setDefault(True)
-        btn_ok.clicked.connect(self.accept)
-        fl.addWidget(btn_ok)
-        root.addWidget(ftr)
-
-    def _on_open(self):
-        self.open_requested = True
-        self.accept()
-
-    def _on_open_overview(self):
-        if self.overview_path and os.path.exists(self.overview_path):
-            os.startfile(self.overview_path)
-
-    def _on_open_pdf(self):
-        if self.pdf_path and os.path.exists(self.pdf_path):
-            os.startfile(self.pdf_path)
-
-
-def show_info(parent: QWidget | None, title: str, message: str) -> None:
-    LytaDialog(parent, title, message, kind="info").exec()
-
-
-def show_warn(parent: QWidget | None, title: str, message: str) -> None:
-    LytaDialog(parent, title, message, kind="warn").exec()
-
-
-def ask_confirm(
-    parent: QWidget | None,
-    title: str,
-    message: str,
-    yes_text: str = "Devam et",
-    no_text: str = "Vazgeç",
-) -> bool:
-    return LytaDialog(parent, title, message, kind="warn", yes_text=yes_text, no_text=no_text).exec() == QDialog.Accepted
-
-
-# --------------------------------------------------------------------------- #
-# Ana pencere
-# --------------------------------------------------------------------------- #
-COLS = ["", "Dosya", "Parça", "Tür", "Kalınlık", "Kesim ölçüsü", "Malzeme", "Adet", "Not"]
-QTY_COL = 7
-
-
-class QtyDelegate(QStyledItemDelegate):
-    """Tablodaki Adet sütunu için satır içi sayı düzenleyicisi (0 ve altı => 0 / çıktı yok)."""
-
-    def createEditor(self, parent, option, index):
-        sp = QSpinBox(parent)
-        sp.setRange(-999, 9999)
-        sp.setAlignment(Qt.AlignCenter)
-        sp.setFrame(False)
-        sp.setStyleSheet(
-            f"QSpinBox {{ background:#ffffff; border:2px solid {C['accent']}; border-radius:4px; padding:1px 4px; font-weight:600; }}"
-        )
-        return sp
-
-    def setEditorData(self, editor, index):
-        val = core.parse_qty_int(str(index.data() or "0"), default=0)
-        editor.setValue(val)
-        editor.selectAll()
-
-    def setModelData(self, editor, model, index):
-        editor.interpretText()
-        val = max(0, int(editor.value()))
-        model.setData(index, str(val), Qt.EditRole)
 
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.s = core.Settings.load()
+        self.engine = LytaEngine(self.s)
         self.results: list[core.PartResult] = []
         self.written: dict[str, list[str] | str] = {}
         self.filter_kind: str | None = None
@@ -1031,7 +128,7 @@ class MainWindow(QMainWindow):
         tbox.setSpacing(0)
         t = QLabel(APP_NAME)
         t.setObjectName("AppTitle")
-        sub = QLabel("Tekla DSTV (.nc1)  ·  ProNest NC1 / DXF çıktı, açınım ve markalama")
+        sub = QLabel("Tekla DSTV (.nc1)  ·  1:1 CNC Kesim DXF / NC1, Büküm Açınımı ve Abkant Föyü")
         sub.setObjectName("AppSub")
         tbox.addWidget(t)
         tbox.addWidget(sub)
@@ -1941,7 +1038,7 @@ class MainWindow(QMainWindow):
         try:
             for p in files:
                 try:
-                    self.results.append(core.analyze_file(p, self.s))
+                    self.results.append(self.engine.analyze_file(p))
                 except Exception as ex:
                     self.results.append(core.PartResult(os.path.basename(p), p, core.KIND_ERROR, note=str(ex)))
         finally:
@@ -1962,6 +1059,7 @@ class MainWindow(QMainWindow):
             d[r.kind] += 1
         return d
 
+
     def convert(self):
         todo = [r for r in self.results if r.kind in (core.KIND_PLATE, core.KIND_BENT)]
         if not todo:
@@ -1970,6 +1068,7 @@ class MainWindow(QMainWindow):
         out_dir = self._output_dir()
         self._read_settings_from_ui()
         fmt = self.s.output_format if self.s.output_format in ("DXF", "NC1", "BOTH") else "DXF"
+        src_dir = self.src_edit.text().strip()
         if out_dir is None and fmt in ("NC1", "BOTH"):
             changed = sum(1 for r in todo if r.needs_write)
             if not ask_confirm(
@@ -1979,109 +1078,40 @@ class MainWindow(QMainWindow):
                 yes_text="Üzerine yaz",
             ):
                 return
-        elif out_dir is not None and fmt in ("NC1", "BOTH") and os.path.abspath(out_dir) == os.path.abspath(self.src_edit.text().strip()):
+        elif out_dir is not None and fmt in ("NC1", "BOTH") and os.path.abspath(out_dir) == os.path.abspath(src_dir):
             show_warn(self, "Geçersiz çıktı klasörü", "Çıktı klasörü kaynak klasörle aynı olamaz.")
             return
 
         self.s.save()
+        self.engine.settings = self.s
         self.btn_convert.setEnabled(False)
         self.progress.setVisible(True)
         self.progress.setMaximum(len(todo))
-        ok = err = 0
-        used_dxf_names: set[str] = set()
-        csv_rows: list[dict] = []
+
         fmt_names = {
             "DXF": f"DXF (R2000 · Kesim: CUT · Markalama: {self.s.dxf_mark_layer})",
             "BOTH": f"NC1 + DXF (Kesim: CUT · Markalama: {self.s.dxf_mark_layer})",
             "NC1": "NC1 (DSTV)",
         }
-        self.log(f"Dönüştürme başladı [{fmt}] → {out_dir or 'kaynak klasörü'}")
-        for i, r in enumerate(todo, 1):
-            try:
-                targets = core.write_outputs(r, self.s, out_dir, used_dxf_names=used_dxf_names)
-                self.written[r.path] = targets
-                for tp in targets:
-                    if tp.lower().endswith(".dxf"):
-                        bends_list = (r.bend_info or {}).get("bends") or []
-                        bends_csv = "; ".join(
-                            core.format_bend_label(b.angle, style="dxf", radius=b.radius)
-                            for b in bends_list
-                        )
-                        csv_dosya = (
-                            os.path.join(core.dxf_category_folder(r), os.path.basename(tp))
-                            if self.s.dxf_group_by_thickness
-                            else os.path.basename(tp)
-                        )
-                        csv_rows.append({
-                            "Poz": r.piece or os.path.splitext(r.filename)[0],
-                            "Malzeme": r.material_new or r.material_old,
-                            "Kalinlik": core.fmt_thk(r.thickness) if r.thickness else "",
-                            "Adet": r.qty or "1",
-                            "Bukumler": bends_csv,
-                            "Dosya": csv_dosya,
-                        })
-                ok += 1
-                out_names = ", ".join(os.path.basename(tp) for tp in targets)
-                self.log(f"  ✓ {r.filename} → {out_names}  ·  {r.note}")
-            except Exception as ex:
-                err += 1
-                self.written[r.path] = "HATA"
-                self.log(f"  ✗ {r.filename}  ·  {ex}")
-            self.progress.setValue(i)
+
+        def _on_progress(idx, _total, part_res, targets, exc):
+            self.written[part_res.path] = targets if exc is None else "HATA"
+            self.progress.setValue(idx)
             QApplication.processEvents()
 
-        csv_path: str | None = None
-        overview_path: str | None = None
-        src_dir = self.src_edit.text().strip()
-        dxf_root_dir = (
-            (os.path.join(out_dir, "DXF") if out_dir else os.path.join(src_dir, "Lyta_DXF"))
-            if fmt == "BOTH"
-            else (out_dir or os.path.join(src_dir, "Lyta_DXF"))
+        report = self.engine.convert(
+            self.results,
+            source_dir=src_dir,
+            output_dir=out_dir,
+            on_progress=_on_progress,
+            on_log=self.log,
         )
-        proj = self.s.mark_project_name.strip() or core.detect_project_name(src_dir)
-
-        if fmt in ("DXF", "BOTH") and self.s.dxf_export_overview and todo:
-            try:
-                overview_path = core.export_overview_dxf(
-                    todo,
-                    self.s,
-                    os.path.join(dxf_root_dir, "tum_kesimler.dxf"),
-                    project_name=proj,
-                )
-                self.log(f"  ✓ Tüm kesimler özet DXF yazıldı: {overview_path}")
-            except Exception as ex:
-                self.log(f"  ✗ tum_kesimler.dxf yazılamadı: {ex}")
-
-        if fmt in ("DXF", "BOTH") and self.s.dxf_export_csv and csv_rows:
-            try:
-                csv_path = core.write_part_list_csv(csv_rows, dxf_root_dir)
-                self.log(f"  ✓ Parça listesi yazıldı: {csv_path}")
-            except Exception as ex:
-                self.log(f"  ✗ parca_listesi.csv yazılamadı: {ex}")
-
-        pdf_path: str | None = None
-        pdf_pages = 0
-        bent_todo = [r for r in todo if r.kind == core.KIND_BENT and r.bend_info]
-        if self.s.export_bend_pdf and bent_todo:
-            try:
-                pdf_dir = out_dir or (os.path.join(src_dir, "Lyta_DXF") if fmt == "BOTH" else src_dir)
-                pdf_path = pronest_pdf.export_bend_pdf(
-                    bent_todo,
-                    os.path.join(pdf_dir, "abkant_bukum_foyu.pdf"),
-                    project_name=proj,
-                    dim_mode=self.s.section_dim_mode,
-                )
-                pdf_pages = len(bent_todo)
-                self.log(f"  ✓ Abkant büküm föyü PDF yazıldı ({pdf_pages} sayfa): {pdf_path}")
-            except Exception as ex:
-                self.log(f"  ✗ abkant_bukum_foyu.pdf yazılamadı: {ex}")
 
         self.progress.setVisible(False)
         self.btn_convert.setEnabled(True)
         self._fill_table(keep_selection=True)
 
-        counts = self._counts()
-        self.log(f"Tamamlandı: {ok} parça yazıldı, {err} hata.")
+        counts = report.counts
         open_folder = out_dir or src_dir
         out_notes: list[str] = []
         if out_dir and fmt == "BOTH":
@@ -2091,8 +1121,8 @@ class MainWindow(QMainWindow):
         shown_out = f"{out_dir}  ({', '.join(out_notes)})" if (out_dir and out_notes) else out_dir
         dlg = ConvertSummaryDialog(
             self,
-            ok=ok,
-            err=err,
+            ok=report.ok,
+            err=report.err,
             plate_cnt=counts[core.KIND_PLATE],
             bent_cnt=counts[core.KIND_BENT],
             manual_cnt=counts[core.KIND_MANUAL],
@@ -2100,10 +1130,10 @@ class MainWindow(QMainWindow):
             out_dir=shown_out,
             backup=self.s.backup and fmt in ("NC1", "BOTH"),
             fmt_label=fmt_names[fmt],
-            csv_path=csv_path,
-            pdf_path=pdf_path,
-            pdf_pages=pdf_pages,
-            overview_path=overview_path,
+            csv_path=report.csv_path,
+            pdf_path=report.pdf_path,
+            pdf_pages=report.pdf_pages,
+            overview_path=report.overview_path,
         )
         dlg.exec()
         if dlg.open_requested and open_folder:
@@ -2710,7 +1740,7 @@ class MainWindow(QMainWindow):
 
 def main():
     if sys.platform == "win32":
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("UM.Lyta.NestConverter")
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ADLMedia.Lyta.App")
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
@@ -2724,7 +1754,3 @@ def main():
         raise
     w.show()
     sys.exit(app.exec())
-
-
-if __name__ == "__main__":
-    main()

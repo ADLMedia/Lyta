@@ -2,6 +2,17 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.1.0] - 2026-12-18
+
+### Mimari ve Yeniden Adlandırma
+- **Tam `lyta` Paket Yapısı ve Yeniden Adlandırma:** Eski `pronest_*` dosya adları, geçici ikon adları, eski ayar yolu ve üçüncü parti marka referansları tamamen kaldırıldı; proje bağımsız **`lyta`** paketi altında toplandı.
+- **Katmanlı Modüler Mimari:** Kod tabanı dört net sorumluluk katmanına ayrıldı:
+  - `lyta/core/` — Sıfır harici bağımlılıklı (saf Python stdlib) modeller, ayarlar, DSTV ayrıştırıcı, büküm matematiği, 3B kesit/görünüş ve markalama çekirdeği.
+  - `lyta/engine/` — Arayüzden bağımsız yüksek seviye dönüştürme motoru ve Python API (`LytaEngine`, `ConversionReport`, `analyze_directory`, `convert`).
+  - `lyta/exporters/` — Genişletilebilir çıktı modülleri (`dxf_part`, `dxf_overview`, `nc1`, `csv_report`, `pdf_bend_sheet`).
+  - `lyta/ui/` — `LytaEngine` üzerinden çalışan modüler PySide6 arayüzü (`theme`, `widgets`, `dialogs`, `main_window`).
+- **Otomatik Test Paketi:** `tests/test_engine.py` ile kendinden yeten regresyon testleri eklendi (sıfır legacy isim kontrolü, saf stdlib `core` doğrulaması, düz/L/KA büküm motor hattı, 1:1 et kalınlığı, kesit delikleri, Türkçe DXF ve A4 PDF).
+
 ## [1.0.1] - 2026-12-18
 
 ### Düzeltilenler ve İyileştirilenler

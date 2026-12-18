@@ -1,0 +1,399 @@
+"""
+Lyta UI — Parça 2B önizleme alanı, özet kartları ve tablo bileşenleri.
+"""
+from __future__ import annotations
+
+import math
+
+from PySide6.QtCore import Qt, QPointF, QRectF
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QSizePolicy,
+    QSpinBox,
+    QStyledItemDelegate,
+    QTableWidgetItem,
+    QVBoxLayout,
+    QWidget,
+)
+
+from lyta import core
+from lyta.exporters import pdf_bend_sheet
+from lyta.ui.theme import C
+
+class PartPreview(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.geo: dict | None = None
+        self.sec: dict | None = None
+        self.vector_preview = True
+        self.message = "Önizleme için listeden bir parça seçin"
+        self.setMinimumHeight(174)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+
+    def set_part(self, res: core.PartResult | None, vector_preview: bool = True, dim_mode: str = "OUTER"):
+        self.vector_preview = vector_preview
+        self.geo = core.preview_geometry(res) if res else None
+        self.sec = core.compute_bend_section_data(res, dim_mode=dim_mode) if (res and res.kind == core.KIND_BENT) else None
+        if res is None:
+            self.message = "Önizleme için listeden bir parça seçin"
+        elif self.geo is None:
+            self.message = "Bu parça için önizleme yok\n" + (res.note or "")
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(), QColor("#fbfcfe"))
+        p.setPen(QPen(QColor("#eef1f6"), 1))
+        for x in range(0, self.width(), 20):
+            p.drawLine(x, 0, x, self.height())
+        for y in range(0, self.height(), 20):
+            p.drawLine(0, y, self.width(), y)
+
+        if not self.geo:
+            p.setPen(QColor(C["muted"]))
+            p.drawText(self.rect(), Qt.AlignCenter, self.message)
+            return
+
+        split_mode = (self.sec is not None) and (self.width() >= 360)
+        flat_w = int(self.width() * 0.64) if split_mode else self.width()
+        flat_h = self.height()
+
+        if split_mode:
+            sec_box = QRectF(flat_w, 0, self.width() - flat_w, self.height())
+            p.fillRect(sec_box, QColor("#f8fafc"))
+            p.setPen(QPen(QColor(C["border"]), 1))
+            p.drawLine(flat_w, 0, flat_w, self.height())
+            p.setFont(QFont("Segoe UI", 8, QFont.DemiBold))
+            p.setPen(QColor(C["header"]))
+            sec_title = "Kıvrılmış kesit (İç yüzey)" if self.sec.get("dim_mode") == "INNER" else "Kıvrılmış kesit (Dış yüzey)"
+            p.drawText(QRectF(flat_w + 6, 4, sec_box.width() - 12, 16), Qt.AlignCenter, sec_title)
+            pdf_bend_sheet.draw_folded_section(p, sec_box.adjusted(2, 18, -2, -2), self.sec, compact=True)
+
+        p.save()
+        p.setClipRect(QRectF(0, 0, flat_w, flat_h))
+
+        outer = self.geo["outer"]
+        xs = [pt[0] for pt in outer]
+        ys = [pt[1] for pt in outer]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        w, h = max(x1 - x0, 1e-3), max(y1 - y0, 1e-3)
+        rot90 = h > w * 2.2
+        vw, vh = (h, w) if rot90 else (w, h)
+        bends = self.geo.get("bends") or []
+        pad_l = 44
+        pad_r = 44 if (self.sec and (self.sec["axis"] == "Y" or rot90)) else 24
+        pad_t = 40 if self.sec else 28
+        pad_b = 42
+        sc = min((flat_w - pad_l - pad_r) / vw, (flat_h - pad_t - pad_b) / vh)
+        ox = pad_l + (flat_w - pad_l - pad_r - vw * sc) / 2
+        oy = pad_t + (flat_h - pad_t - pad_b + vh * sc) / 2
+
+        def m(x, y):
+            if rot90:
+                return QPointF(ox + (y - y0) * sc, oy - (x - x0) * sc)
+            return QPointF(ox + (x - x0) * sc, oy - (y - y0) * sc)
+
+        # dış kontur
+        path = QPainterPath(m(*outer[0]))
+        for pt in outer[1:]:
+            path.lineTo(m(*pt))
+        path.closeSubpath()
+        for inner in self.geo["inner"]:
+            ip = QPainterPath(m(*inner[0]))
+            for pt in inner[1:]:
+                ip.lineTo(m(*pt))
+            ip.closeSubpath()
+            path.addPath(ip)
+        path.setFillRule(Qt.OddEvenFill)
+        p.setBrush(QColor("#dbe6f7"))
+        p.setPen(QPen(QColor("#1e3a8a"), 1.6))
+        p.drawPath(path)
+
+        # delikler (uyarılı delikler turuncu çerçeveli)
+        warn_idx = self.geo.get("warn_hole_indices", set())
+        for idx, hole in enumerate(self.geo["holes"]):
+            is_warn = idx in warn_idx
+            edge_col = QColor(C["warn"]) if is_warn else QColor("#1e3a8a")
+            pen_w = 2.4 if is_warn else 1.3
+            r = hole.d / 2 * sc
+            c = m(hole.x, hole.y)
+            if hole.ex or hole.ey:
+                c2 = m(hole.x + hole.ex, hole.y + hole.ey)
+                sp = QPainterPath()
+                sp.moveTo(c)
+                sp.lineTo(c2)
+                p.save()
+                p.setPen(QPen(edge_col, 2 * r + pen_w * 2, Qt.SolidLine, Qt.RoundCap))
+                p.drawPath(sp)
+                p.setPen(QPen(QColor("#fef3c7" if is_warn else "#fbfcfe"), 2 * r, Qt.SolidLine, Qt.RoundCap))
+                p.drawPath(sp)
+                p.restore()
+            else:
+                p.setBrush(QColor("#fef3c7" if is_warn else "#fbfcfe"))
+                p.setPen(QPen(edge_col, pen_w))
+                p.drawEllipse(c, r, r)
+
+        # büküm çizgileri, açı rozetleri ve kol etiketleri
+        if bends:
+            b_mode = self.geo.get("bend_line_mode") or "KO_DASH"
+            line_col = QColor("#dc2626") if b_mode != "NONE" else QColor("#94a3b8")
+            badge_font = QFont("Segoe UI", 8, QFont.DemiBold)
+            p.setFont(badge_font)
+            fm = p.fontMetrics()
+            placed_badges: list[QRectF] = []
+
+            for idx, b in enumerate(bends, 1):
+                if b_mode == "KO_DASH" and b.segments:
+                    p.setPen(QPen(line_col, 2.0, Qt.SolidLine, Qt.RoundCap))
+                    for p1, p2 in b.segments:
+                        p.drawLine(m(*p1), m(*p2))
+                elif b_mode == "NONE":
+                    p.setPen(QPen(line_col, 1.3, Qt.DotLine))
+                    p.drawLine(m(b.x1, b.y1), m(b.x2, b.y2))
+                else:
+                    p.setPen(QPen(line_col, 1.6, Qt.DashLine))
+                    p.drawLine(m(b.x1, b.y1), m(b.x2, b.y2))
+
+                b_lbl = core.format_bend_label(
+                    b.angle, style="ui", index=(idx if len(bends) > 1 else None)
+                )
+                tw_b = fm.horizontalAdvance(b_lbl) + 10
+                th_b = fm.height() + 4
+                p1s, p2s = m(b.x1, b.y1), m(b.x2, b.y2)
+                smx = (p1s.x() + p2s.x()) / 2.0
+                smy = (p1s.y() + p2s.y()) / 2.0
+                horiz_screen = abs(p1s.y() - p2s.y()) < abs(p1s.x() - p2s.x())
+
+                if horiz_screen:
+                    side_y = -1.0 if smy > flat_h / 2.0 else 1.0
+                    bx_pos = max(8.0, min(smx - tw_b / 2.0, flat_w - tw_b - 8.0))
+                    by_pos = smy + side_y * (th_b / 2.0 + 7.0) - th_b / 2.0
+                else:
+                    bx_pos = max(6.0, min(smx - tw_b / 2.0, flat_w - tw_b - 6.0))
+                    by_pos = max(6.0, min(p1s.y(), p2s.y()) - th_b - 5.0)
+
+                brect = QRectF(bx_pos, by_pos, tw_b, th_b)
+                while any(brect.intersects(prev.adjusted(-2, -2, 2, 2)) for prev in placed_badges):
+                    brect.translate(0, th_b + 3 if horiz_screen else -(th_b + 3))
+                placed_badges.append(brect)
+
+                p.save()
+                p.setBrush(QColor(255, 255, 255, 238))
+                p.setPen(QPen(line_col, 1.0))
+                p.drawRoundedRect(brect, 4, 4)
+                p.setPen(QColor("#b91c1c") if b_mode != "NONE" else QColor("#64748b"))
+                p.drawText(brect, Qt.AlignCenter, b_lbl)
+                p.restore()
+
+        # Açınım üzerinde seri dayama ölçüleri (üst/alt/yan büküm aralıkları)
+        if self.sec:
+            p_ch = self.sec["primary_chain"]
+            s_ch = self.sec["secondary_chain"]
+            dim_f = pdf_bend_sheet._font(10)
+            dim_c = QColor(C["accent"])
+            if self.sec["axis"] == "X":
+                pts_1 = [m(v, y1) for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
+                n_1 = QPointF(0.0, -1.0) if not rot90 else QPointF(1.0, 0.0)
+                pdf_bend_sheet._draw_chain_dim(p, pts_1, p_ch["segments"], n_1, 12.0, dim_c, dim_f)
+                if s_ch:
+                    pts_2 = [m(v, y0) for v in ([s_ch["start"]] + s_ch["cuts"] + [s_ch["end"]])]
+                    n_2 = QPointF(0.0, 1.0) if not rot90 else QPointF(-1.0, 0.0)
+                    pdf_bend_sheet._draw_chain_dim(p, pts_2, s_ch["segments"], n_2, 12.0, QColor(C["plate"]), dim_f)
+            else:
+                pts_1 = [m(x1, v) for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
+                n_1 = QPointF(1.0, 0.0) if not rot90 else QPointF(0.0, -1.0)
+                pdf_bend_sheet._draw_chain_dim(p, pts_1, p_ch["segments"], n_1, 12.0, dim_c, dim_f)
+
+        # lazer yazısı ve opsiyonel açılı markalama yazıları (SI / DXF markalama)
+        all_marks = []
+        if self.geo.get("mark"):
+            all_marks.append(self.geo["mark"])
+        all_marks.extend(self.geo.get("angle_marks") or [])
+        for mark in all_marks:
+            if not mark or not mark.get("rect"):
+                continue
+            rx0, ry0, rx1, ry1 = mark["rect"]
+            c_a, c_b = m(rx0, ry0), m(rx1, ry1)
+            box_rect = QRectF(c_a, c_b).normalized()
+            p.save()
+            p.setBrush(QColor(15, 118, 110, 26))
+            p.setPen(QPen(QColor("#0f766e"), 1.0, Qt.DotLine))
+            p.drawRoundedRect(box_rect, 3, 3)
+
+            dxf_txt = mark.get("dxf_text") or mark["text"]
+            if self.vector_preview:
+                strokes = core.build_vector_text_strokes(
+                    dxf_txt,
+                    float(mark["x"]),
+                    float(mark["y"]),
+                    float(mark["height"]),
+                    float(mark.get("angle", 0.0)),
+                    bounds=(x0, y0, x1, y1),
+                )
+                p.setPen(QPen(QColor("#0f766e"), max(1.3, min(2.4, 0.14 * float(mark["height"]) * sc)),
+                              Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                for st in strokes:
+                    for i in range(len(st) - 1):
+                        p.drawLine(m(*st[i]), m(*st[i + 1]))
+            else:
+                fnt = QFont("Consolas")
+                fnt.setPixelSize(max(7, int(round(mark["height"] * sc * 0.95))))
+                fnt.setBold(True)
+                p.setFont(fnt)
+                p.setPen(QColor("#0f766e"))
+                disp_txt = mark["text"]
+                p.translate(box_rect.center())
+                draw_rot = -float(mark.get("angle", 0.0)) - (90.0 if rot90 else 0.0)
+                if abs(draw_rot) > 1e-3:
+                    p.rotate(draw_rot)
+                bw_s = max(box_rect.width(), box_rect.height())
+                bh_s = min(box_rect.width(), box_rect.height())
+                p.drawText(QRectF(-bw_s / 2.0, -bh_s / 2.0, bw_s, bh_s), Qt.AlignCenter, disp_txt)
+            p.restore()
+
+        if rot90:
+            p.save()
+            p.setFont(QFont("Segoe UI", 7.5))
+            p.setPen(QColor("#64748b"))
+            p.drawText(QRectF(8, 5, flat_w - 16, 16), Qt.AlignLeft | Qt.AlignVCenter, "↻ 90° yatay görünüm")
+            p.restore()
+
+        # dış ölçüler
+        p.setPen(QPen(QColor(C["muted"]), 1))
+        p.setFont(QFont("Segoe UI", 8.5))
+        if rot90:
+            bl, br, tl = m(x0, y0), m(x0, y1), m(x1, y0)
+        else:
+            bl, br, tl = m(x0, y0), m(x1, y0), m(x0, y1)
+        ydim = bl.y() + 20
+        p.drawLine(QPointF(bl.x(), ydim), QPointF(br.x(), ydim))
+        p.drawLine(QPointF(bl.x(), ydim - 4), QPointF(bl.x(), ydim + 4))
+        p.drawLine(QPointF(br.x(), ydim - 4), QPointF(br.x(), ydim + 4))
+        p.drawText(QRectF(bl.x(), ydim + 2, br.x() - bl.x(), 16), Qt.AlignCenter, core.fmt_mm(vw))
+        xdim = bl.x() - 20
+        p.drawLine(QPointF(xdim, tl.y()), QPointF(xdim, bl.y()))
+        p.drawLine(QPointF(xdim - 4, tl.y()), QPointF(xdim + 4, tl.y()))
+        p.drawLine(QPointF(xdim - 4, bl.y()), QPointF(xdim + 4, bl.y()))
+        p.save()
+        p.translate(xdim - 4, (tl.y() + bl.y()) / 2)
+        p.rotate(-90)
+        p.drawText(QRectF(-60, -16, 120, 14), Qt.AlignCenter, core.fmt_mm(vh))
+        p.restore()
+        p.restore()
+
+
+# --------------------------------------------------------------------------- #
+# Yardımcı widget'lar
+# --------------------------------------------------------------------------- #
+def card(title: str | None = None) -> tuple[QFrame, QVBoxLayout, QLabel | None]:
+    f = QFrame()
+    f.setObjectName("Card")
+    lay = QVBoxLayout(f)
+    lay.setContentsMargins(14, 12, 14, 12)
+    lay.setSpacing(8)
+    t_lbl = None
+    if title:
+        t_lbl = QLabel(title)
+        t_lbl.setObjectName("CardTitle")
+        lay.addWidget(t_lbl)
+    return f, lay, t_lbl
+
+
+def hint(text: str) -> QLabel:
+    l = QLabel(text)
+    l.setObjectName("Hint")
+    l.setWordWrap(True)
+    return l
+
+
+class StatChip(QFrame):
+    def __init__(self, label: str, color: str, on_click=None):
+        super().__init__()
+        self._color = color
+        self._on_click = on_click
+        self._active = False
+        if on_click is not None:
+            self.setCursor(Qt.PointingHandCursor)
+            self.setToolTip(f"{label.capitalize()} filtresini uygula")
+        self._apply_style()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(10, 6, 12, 6)
+        lay.setSpacing(7)
+        dot = QLabel()
+        dot.setFixedSize(10, 10)
+        dot.setStyleSheet(f"background: {color}; border-radius: 5px;")
+        self.value = QLabel("0")
+        self.value.setStyleSheet("font-weight: 700; font-size: 11pt;")
+        txt = QLabel(label)
+        txt.setStyleSheet(f"color: {C['muted']};")
+        txt.setMinimumWidth(txt.fontMetrics().horizontalAdvance(label) + 10)
+        lay.addWidget(dot)
+        lay.addWidget(self.value)
+        lay.addWidget(txt)
+
+    def _apply_style(self):
+        bg = "#eef4ff" if self._active else "#ffffff"
+        bd = self._color if self._active else C["border"]
+        bw = "1.5px" if self._active else "1px"
+        self.setStyleSheet(
+            f"StatChip {{ background: {bg}; border: {bw} solid {bd}; border-radius: 8px; }}"
+            "StatChip:hover { background: #f8fafc; }"
+            "StatChip QLabel { border: none; background: transparent; }"
+        )
+
+    def set_active(self, active: bool):
+        if self._active != active:
+            self._active = active
+            self._apply_style()
+
+    def mousePressEvent(self, e):
+        if self._on_click and e.button() == Qt.LeftButton:
+            self._on_click()
+        super().mousePressEvent(e)
+
+    def set(self, n: int):
+        self.value.setText(str(n))
+
+
+class NumItem(QTableWidgetItem):
+    """Sayısal sıralama yapan tablo hücresi."""
+    def __init__(self, text: str, value: float):
+        super().__init__(text)
+        self.setData(Qt.UserRole + 1, value)
+
+    def __lt__(self, other):
+        try:
+            return float(self.data(Qt.UserRole + 1)) < float(other.data(Qt.UserRole + 1))
+        except (TypeError, ValueError):
+            return super().__lt__(other)
+
+COLS = ["", "Dosya", "Parça", "Tür", "Kalınlık", "Kesim ölçüsü", "Malzeme", "Adet", "Not"]
+QTY_COL = 7
+
+
+class QtyDelegate(QStyledItemDelegate):
+    """Tablodaki Adet sütunu için satır içi sayı düzenleyicisi (0 ve altı => 0 / çıktı yok)."""
+
+    def createEditor(self, parent, option, index):
+        sp = QSpinBox(parent)
+        sp.setRange(-999, 9999)
+        sp.setAlignment(Qt.AlignCenter)
+        sp.setFrame(False)
+        sp.setStyleSheet(
+            f"QSpinBox {{ background:#ffffff; border:2px solid {C['accent']}; border-radius:4px; padding:1px 4px; font-weight:600; }}"
+        )
+        return sp
+
+    def setEditorData(self, editor, index):
+        val = core.parse_qty_int(str(index.data() or "0"), default=0)
+        editor.setValue(val)
+        editor.selectAll()
+
+    def setModelData(self, editor, model, index):
+        editor.interpretText()
+        val = max(0, int(editor.value()))
+        model.setData(index, str(val), Qt.EditRole)

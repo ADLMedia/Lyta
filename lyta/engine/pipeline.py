@@ -1,0 +1,240 @@
+"""
+Lyta Engine — Toplu dönüştürme iş akışı (pipeline) ve başsız (headless) Python API.
+
+Hem masaüstü arayüzü (`lyta.ui`) hem de komut satırı / harici otomasyon betikleri
+aynı `LytaEngine` sınıfını kullanır.
+"""
+from __future__ import annotations
+
+import os
+from typing import Callable
+
+from lyta.core.config import Settings
+from lyta.core.models import (
+    ConversionReport,
+    KIND_BENT,
+    KIND_ERROR,
+    KIND_MANUAL,
+    KIND_PLATE,
+    KIND_SKIP,
+    PartResult,
+)
+from lyta.core.utils import detect_project_name, fmt_thk, format_bend_label
+from lyta.engine.analyzer import analyze_directory, analyze_file, preview_geometry
+from lyta.exporters.csv_report import write_part_list_csv
+from lyta.exporters.dxf_common import build_dxf_filename, dxf_category_folder
+from lyta.exporters.dxf_overview import export_overview_dxf
+from lyta.exporters.dxf_part import export_dxf
+from lyta.exporters.nc1 import write_nc1
+
+ProgressCallback = Callable[
+    [int, int, PartResult, list[str] | None, Exception | None], None
+]
+LogCallback = Callable[[str], None]
+
+
+def write_outputs(
+    res: PartResult,
+    s: Settings,
+    out_dir: str | None,
+    used_dxf_names: set[str] | None = None,
+) -> list[str]:
+    """Seçili çıktı formatına göre NC1 ve/veya DXF dosyalarını klasörler karışmadan diske yazar."""
+    written: list[str] = []
+    fmt = s.output_format if s.output_format in ("DXF", "NC1", "BOTH") else "DXF"
+    skip_nc1_for_bent = res.kind == KIND_BENT and s.bend_section_only
+    if fmt == "NC1":
+        if skip_nc1_for_bent:
+            dxf_base = out_dir or os.path.join(os.path.dirname(res.path), "Lyta_DXF")
+            sub = dxf_category_folder(res) if s.dxf_group_by_thickness else ""
+            dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
+            dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
+            written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
+        else:
+            written.append(write_nc1(res, s, out_dir))
+    elif fmt == "DXF":
+        dxf_base = out_dir or os.path.join(os.path.dirname(res.path), "Lyta_DXF")
+        sub = dxf_category_folder(res) if s.dxf_group_by_thickness else ""
+        dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
+        dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
+        written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
+    else:  # BOTH
+        if out_dir:
+            nc1_dir = os.path.join(out_dir, "NC1")
+            dxf_base = os.path.join(out_dir, "DXF")
+            if not skip_nc1_for_bent:
+                written.append(write_nc1(res, s, nc1_dir))
+        else:
+            if not skip_nc1_for_bent:
+                written.append(write_nc1(res, s, None))
+            dxf_base = os.path.join(os.path.dirname(res.path), "Lyta_DXF")
+        sub = dxf_category_folder(res) if s.dxf_group_by_thickness else ""
+        dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
+        dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
+        written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
+    return written
+
+
+class LytaEngine:
+    """Lyta dönüştürme motoru (arayüzden bağımsız yüksek seviye API)."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings: Settings = settings if settings is not None else Settings()
+
+    def analyze_file(self, path: str) -> PartResult:
+        """Tek bir DSTV (.nc1) dosyasını analiz eder."""
+        return analyze_file(path, self.settings)
+
+    def analyze_directory(self, folder: str) -> list[PartResult]:
+        """Bir klasördeki tüm DSTV (.nc1) dosyalarını analiz eder."""
+        return analyze_directory(folder, self.settings)
+
+    @staticmethod
+    def preview_geometry(res: PartResult) -> dict | None:
+        """Parça önizlemesi için 2B kontur, delik ve markalama verisini döner."""
+        return preview_geometry(res)
+
+    def resolve_output_dir(self, source_dir: str) -> str | None:
+        """Ayarlara göre çıktı klasörünü belirler (None => kaynak klasörü üzerine yaz)."""
+        s = self.settings
+        fmt = s.output_format if s.output_format in ("DXF", "NC1", "BOTH") else "DXF"
+        if fmt != "DXF" and not s.separate_output:
+            return None
+        txt = (s.output_dir or "").strip()
+        if txt:
+            return txt
+        src = (source_dir or "").strip()
+        if not src:
+            return None
+        sub_dir = "Lyta_DXF" if fmt == "DXF" else ("Lyta_Cikti" if fmt == "BOTH" else "Lyta_NC1")
+        return os.path.join(src, sub_dir)
+
+    @staticmethod
+    def count_kinds(results: list[PartResult]) -> dict[str, int]:
+        counts = {k: 0 for k in (KIND_PLATE, KIND_BENT, KIND_MANUAL, KIND_SKIP, KIND_ERROR)}
+        for r in results:
+            counts[r.kind] = counts.get(r.kind, 0) + 1
+        return counts
+
+    def convert(
+        self,
+        results: list[PartResult],
+        source_dir: str,
+        output_dir: str | None = None,
+        *,
+        on_progress: ProgressCallback | None = None,
+        on_log: LogCallback | None = None,
+    ) -> ConversionReport:
+        """Analiz edilmiş parçaları seçili formatlara dönüştürür ve özet rapor döner."""
+        s = self.settings
+        fmt = s.output_format if s.output_format in ("DXF", "NC1", "BOTH") else "DXF"
+        todo = [r for r in results if r.kind in (KIND_PLATE, KIND_BENT)]
+        counts = self.count_kinds(results)
+        src_dir = (source_dir or "").strip()
+
+        dxf_root_dir = (
+            (os.path.join(output_dir, "DXF") if output_dir else os.path.join(src_dir, "Lyta_DXF"))
+            if fmt == "BOTH"
+            else (output_dir or os.path.join(src_dir, "Lyta_DXF"))
+        )
+
+        report = ConversionReport(
+            ok=0,
+            err=0,
+            total=len(todo),
+            counts=counts,
+            output_dir=output_dir,
+            dxf_root_dir=dxf_root_dir,
+        )
+        if not todo:
+            return report
+
+        def _log(msg: str) -> None:
+            if on_log is not None:
+                on_log(msg)
+
+        _log(f"Dönüştürme başladı [{fmt}] → {output_dir or 'kaynak klasörü'}")
+
+        used_dxf_names: set[str] = set()
+        csv_rows: list[dict] = []
+
+        for idx, r in enumerate(todo, 1):
+            try:
+                targets = write_outputs(r, s, output_dir, used_dxf_names=used_dxf_names)
+                report.written[r.path] = targets
+                for tp in targets:
+                    if tp.lower().endswith(".dxf"):
+                        bends_list = (r.bend_info or {}).get("bends") or []
+                        bends_csv = "; ".join(
+                            format_bend_label(b.angle, style="dxf", radius=b.radius)
+                            for b in bends_list
+                        )
+                        csv_dosya = (
+                            os.path.join(dxf_category_folder(r), os.path.basename(tp))
+                            if s.dxf_group_by_thickness
+                            else os.path.basename(tp)
+                        )
+                        csv_rows.append({
+                            "Poz": r.piece or os.path.splitext(r.filename)[0],
+                            "Malzeme": r.material_new or r.material_old,
+                            "Kalinlik": fmt_thk(r.thickness) if r.thickness else "",
+                            "Adet": r.qty or "1",
+                            "Bukumler": bends_csv,
+                            "Dosya": csv_dosya,
+                        })
+                report.ok += 1
+                out_names = ", ".join(os.path.basename(tp) for tp in targets)
+                _log(f"  ✓ {r.filename} → {out_names}  ·  {r.note}")
+                if on_progress is not None:
+                    on_progress(idx, len(todo), r, targets, None)
+            except Exception as ex:
+                report.err += 1
+                report.written[r.path] = "HATA"
+                report.errors[r.path] = str(ex)
+                _log(f"  ✗ {r.filename}  ·  {ex}")
+                if on_progress is not None:
+                    on_progress(idx, len(todo), r, None, ex)
+
+        proj = s.mark_project_name.strip() or detect_project_name(src_dir)
+
+        if fmt in ("DXF", "BOTH") and s.dxf_export_overview and todo:
+            try:
+                report.overview_path = export_overview_dxf(
+                    todo,
+                    s,
+                    os.path.join(dxf_root_dir, "tum_kesimler.dxf"),
+                    project_name=proj,
+                )
+                _log(f"  ✓ Tüm kesimler özet DXF yazıldı: {report.overview_path}")
+            except Exception as ex:
+                _log(f"  ✗ tum_kesimler.dxf yazılamadı: {ex}")
+
+        if fmt in ("DXF", "BOTH") and s.dxf_export_csv and csv_rows:
+            try:
+                report.csv_path = write_part_list_csv(csv_rows, dxf_root_dir)
+                _log(f"  ✓ Parça listesi yazıldı: {report.csv_path}")
+            except Exception as ex:
+                _log(f"  ✗ parca_listesi.csv yazılamadı: {ex}")
+
+        bent_todo = [r for r in todo if r.kind == KIND_BENT and r.bend_info]
+        if s.export_bend_pdf and bent_todo:
+            try:
+                # PySide6 bağımlılığı yalnızca PDF üretimi istendiğinde yüklenir
+                from lyta.exporters.pdf_bend_sheet import export_bend_pdf
+
+                pdf_dir = output_dir or (
+                    os.path.join(src_dir, "Lyta_DXF") if fmt == "BOTH" else src_dir
+                )
+                report.pdf_path = export_bend_pdf(
+                    bent_todo,
+                    os.path.join(pdf_dir, "abkant_bukum_foyu.pdf"),
+                    project_name=proj,
+                    dim_mode=s.section_dim_mode,
+                )
+                report.pdf_pages = len(bent_todo)
+                _log(f"  ✓ Abkant büküm föyü PDF yazıldı ({report.pdf_pages} sayfa): {report.pdf_path}")
+            except Exception as ex:
+                _log(f"  ✗ abkant_bukum_foyu.pdf yazılamadı: {ex}")
+
+        _log(f"Tamamlandı: {report.ok} parça yazıldı, {report.err} hata.")
+        return report

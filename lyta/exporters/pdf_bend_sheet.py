@@ -16,7 +16,7 @@ from PySide6.QtGui import (
     QPainter, QPainterPath, QPdfWriter, QPen,
 )
 
-import pronest_core as core
+from lyta import core
 
 
 def _font(px: int, bold: bool = False, family: str = "Segoe UI") -> QFont:

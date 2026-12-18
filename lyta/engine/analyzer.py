@@ -1,0 +1,232 @@
+"""
+Lyta Engine — DSTV (.nc1) dosya ve klasör analizörü + önizleme geometri çıkarıcısı.
+"""
+from __future__ import annotations
+
+import os
+
+from lyta.core.bending import parse_ka_blocks, process_ka_plate, unfold_l
+from lyta.core.config import Settings
+from lyta.core.dstv import (
+    F_CODE,
+    F_HEIGHT,
+    F_LENGTH,
+    F_MATERIAL,
+    F_PIECE,
+    F_PROFILE,
+    F_QTY,
+    F_TF,
+    F_TW,
+    F_WIDTH,
+    Nc1,
+    extract_plate_geometry,
+    list_nc1,
+    map_material,
+    read_text,
+)
+from lyta.core.marking import (
+    build_mark_text,
+    inject_si_block,
+    place_bend_angle_marks,
+    place_mark_text,
+)
+from lyta.core.models import (
+    BendLine,
+    KIND_BENT,
+    KIND_ERROR,
+    KIND_MANUAL,
+    KIND_PLATE,
+    KIND_SKIP,
+    PartResult,
+)
+from lyta.core.utils import fmt_mm, format_bend_label, parse_qty_int
+
+def analyze_file(path: str, s: Settings) -> PartResult:
+    fname = os.path.basename(path)
+    ov = s.get_override(path)
+    try:
+        nc = Nc1(path)
+    except Exception as ex:
+        return PartResult(fname, path, KIND_ERROR, note=f"Okunamadı: {ex}", override=ov)
+
+    res = PartResult(fname, path, KIND_SKIP, encoding=nc.encoding, override=ov)
+    if not nc.valid:
+        res.note = "Geçerli DSTV başlığı yok"
+        return res
+
+    res.piece = nc.get(F_PIECE)
+    res.profile = nc.get(F_PROFILE)
+    res.qty_orig = nc.get(F_QTY)
+    orig_qty = parse_qty_int(res.qty_orig, default=1)
+    if ov.qty is not None:
+        eff_qty = max(0, int(ov.qty))
+        res.qty = str(eff_qty)
+    else:
+        eff_qty = orig_qty
+        res.qty = res.qty_orig
+    res.material_old = nc.get(F_MATERIAL)
+    code = nc.get(F_CODE).upper()
+    prof = res.profile.upper()
+
+    if not ov.include:
+        res.kind = KIND_SKIP
+        res.thickness = nc.getf(F_TF) or nc.getf(F_WIDTH)
+        res.length, res.width = nc.getf(F_LENGTH), nc.getf(F_HEIGHT)
+        res.note = "Kullanıcı tarafından hariç tutuldu"
+        return res
+
+    if eff_qty <= 0:
+        res.kind = KIND_SKIP
+        res.qty = "0"
+        res.thickness = nc.getf(F_TF) or nc.getf(F_WIDTH)
+        res.length, res.width = nc.getf(F_LENGTH), nc.getf(F_HEIGHT)
+        res.note = "Adet 0 — çıktı alınmayacak"
+        return res
+
+    plate_prefix = prof.startswith(("PL", "BL")) or (s.convert_fl and prof.startswith("FL"))
+    ka_bends: list[BendLine] = []
+    if code == "B" and plate_prefix:
+        ka_bends = parse_ka_blocks(nc)
+        res.kind = KIND_BENT if ka_bends else KIND_PLATE
+    elif code == "L" and prof.startswith(("BL", "PL")):
+        if not s.unfold_l:
+            res.note = "Bükümlü (L) açınımı kapalı"
+            return res
+        res.kind = KIND_BENT
+    else:
+        res.note = f"Düz sac değil (profil '{res.profile}', kod '{code}')"
+        return res
+
+    # Profil, malzeme ve adet
+    hdr_notes: list[str] = []
+    if res.profile != "PL":
+        nc.set(F_PROFILE, "  PL")
+        res.changes.append(f"Profil {res.profile} → PL")
+        hdr_notes.append("PL")
+
+    mat_mode = ov.material if ov.material else s.material_mode
+    res.material_new = map_material(res.material_old, mat_mode)
+    if res.material_new != res.material_old:
+        nc.set(F_MATERIAL, f"  {res.material_new}")
+        res.changes.append(f"Malzeme {res.material_old} → {res.material_new}")
+        hdr_notes.append(res.material_new)
+
+    if ov.qty is not None and eff_qty != orig_qty:
+        nc.set(F_QTY, f"  {eff_qty}")
+        res.changes.append(f"Adet {res.qty_orig or orig_qty} → {eff_qty}")
+        hdr_notes.append(f"x{eff_qty}")
+
+    part_notes: list[str] = []
+    if res.kind == KIND_PLATE:
+        res.thickness = nc.getf(F_WIDTH) or nc.getf(F_TF)
+        res.length, res.width = nc.getf(F_LENGTH), nc.getf(F_HEIGHT)
+        res.output_lines = nc.lines
+    elif ka_bends:
+        new_lines, info = process_ka_plate(nc, s, ka_bends, ov)
+        res.bend_info = info
+        res.warnings = list(info["warnings"])
+        res.thickness = info["t"]
+        res.length, res.width = info["length"], info["w"]
+        res.output_lines = new_lines
+        ang_txt = ", ".join(format_bend_label(b.angle, style="ui") for b in info["bends"])
+        b_note = f"{len(ka_bends)} büküm ({ang_txt})"
+        if s.bend_section_only:
+            b_note += " · Sadece 3 görünüş kesit"
+        elif info.get("bd_zero"):
+            b_note += " · Düşümsüz (BD=0)"
+        res.changes.append(b_note)
+        part_notes.append(b_note)
+    else:
+        new_lines, info, err = unfold_l(nc, s, ov)
+        if new_lines is None:
+            res.kind = KIND_MANUAL
+            res.note = err
+            res.thickness = nc.getf(F_TF)
+            return res
+        res.bend_info = info
+        res.warnings = list(info["warnings"])
+        res.thickness = info["t"]
+        res.length, res.width = info["length"], info["w"]
+        res.output_lines = new_lines
+        if s.bend_section_only:
+            u_note = f"Sadece 3 görünüş kesit ({fmt_mm(info['a'])}×{fmt_mm(info['b'])}, 90°)"
+        elif abs(info["bd"]) < 1e-6:
+            u_note = f"Düşümsüz {fmt_mm(info['a'])}+{fmt_mm(info['b'])} = {fmt_mm(info['w'])} mm (BD=0)"
+        else:
+            u_note = f"Açınım {fmt_mm(info['a'])}+{fmt_mm(info['b'])} − {info['bd']:.1f} = {fmt_mm(info['w'])} mm"
+        res.changes.append(f"{u_note} ({info['bd_label']})")
+        part_notes.append(u_note)
+        if info["flipped"]:
+            res.changes.append("Delik tarafı ters çevrildi")
+            part_notes.append("Ters çevrildi")
+
+    # Opsiyonel lazer yazısı (SI / DXF markalama) + opsiyonel büküm açısı kazıma
+    mtext_si = build_mark_text(res.piece, os.path.dirname(path), s, ov, preserve_turkish=False)
+    mtext_dxf = build_mark_text(res.piece, os.path.dirname(path), s, ov, preserve_turkish=True)
+    need_geo = bool(mtext_si or mtext_dxf) or (
+        s.bend_mark_angle and res.bend_info and s.bend_line != "NONE"
+    )
+    if need_geo and res.output_lines:
+        outer_pts, _, holes_geo = extract_plate_geometry(res.output_lines)
+        bends_geo = (res.bend_info or {}).get("bends")
+        by = (res.bend_info or {}).get("y_bend")
+        if mtext_si or mtext_dxf:
+            mark = place_mark_text(
+                outer_pts, holes_geo, mtext_dxf or mtext_si, s.mark_height, bend_y=by, bends=bends_geo
+            )
+            if mark:
+                mark["text"] = mtext_si
+                mark["dxf_text"] = mtext_dxf
+                res.output_lines = inject_si_block(res.output_lines, mark, nc.eol)
+                res.mark_info = mark
+                m_note = f"Yazı: {mtext_dxf or mtext_si}"
+                res.changes.append(f"Lazer yazısı: {mtext_dxf or mtext_si}")
+                part_notes.append(m_note)
+
+        if s.bend_mark_angle and res.bend_info and bends_geo and s.bend_line != "NONE":
+            ang_marks = place_bend_angle_marks(outer_pts, holes_geo, bends_geo, s.mark_height)
+            if ang_marks:
+                res.bend_info["angle_marks"] = ang_marks
+                for am in ang_marks:
+                    res.output_lines = inject_si_block(res.output_lines, am, nc.eol)
+                res.changes.append("Büküm açısı markalandı")
+                part_notes.append("Açı markalı")
+
+    res.needs_write = bool(res.changes)
+    note_parts = list(part_notes)
+    if hdr_notes:
+        note_parts.append(" · ".join(hdr_notes) if part_notes else " | ".join(res.changes))
+    res.note = "  ·  ".join(note_parts) if note_parts else "Zaten uyumlu"
+    if res.warnings:
+        res.note = f"{res.warnings[0]}  |  {res.note}"
+    return res
+
+
+def analyze_directory(folder: str, s: Settings) -> list[PartResult]:
+    """Klasördeki tüm DSTV (.nc1) dosyalarını analiz edip PartResult listesi döner."""
+    return [analyze_file(path, s) for path in list_nc1(folder)]
+
+
+def preview_geometry(res: PartResult) -> dict | None:
+    """Önizleme için çıktı dosyasındaki dış kontur, iç konturlar, delikler ve markalamayı çıkarır."""
+    if not res.output_lines:
+        return None
+    outer, inner, holes = extract_plate_geometry(res.output_lines)
+    if not outer:
+        return None
+    bi = res.bend_info or {}
+    return {
+        "outer": outer,
+        "inner": inner,
+        "holes": holes,
+        "bend_y": bi.get("y_bend"),
+        "leg_v": bi.get("leg_v"),
+        "leg_u": bi.get("leg_u"),
+        "warn_hole_indices": set(bi.get("warn_hole_indices", [])),
+        "bend_segments": bi.get("bend_segments"),
+        "bend_line_mode": bi.get("bend_line_mode"),
+        "bends": bi.get("bends", []),
+        "angle_marks": bi.get("angle_marks", []),
+        "bend_source": bi.get("source"),
+        "mark": res.mark_info,
+    }
