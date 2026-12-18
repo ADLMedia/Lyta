@@ -32,9 +32,14 @@ def map_material(raw: str, mode: str = "AUTO") -> str:
         return clean
     if mode in ("MS", "SS", "AL"):
         return mode
-    if any(k in clean for k in ("304", "316", "321", "430", "1.4301", "1.4404", "INOX", "PASLANMAZ", "SS")):
+    if any(k in clean for k in (
+        "304", "304L", "316", "316L", "321", "430",
+        "1.4301", "1.4404", "1.4571", "INOX", "PASLANMAZ", "EDELSTAHL", "A240", "SS",
+    )):
         return "SS"
-    if any(k in clean for k in ("5083", "6082", "6061", "1050", "5754", "ALU", "AL")):
+    if any(k in clean for k in (
+        "5083", "5052", "6082", "6061", "1050", "5754", "ALMG", "ALU", "AL",
+    )):
         return "AL"
     return "MS"
 

@@ -183,6 +183,25 @@ QToolTip {{ background: {C['header']}; color: #ffffff; border: none; padding: 5p
 #DialogHeader {{ background: {C['header']}; }}
 #DialogHeader QLabel {{ color: #ffffff; }}
 #DialogFooter {{ background: #ffffff; border-top: 1px solid {C['border']}; }}
+#Header QComboBox#LangCombo {{
+    background: #22304f; color: #ffffff; border: 1px solid #35476e;
+    border-radius: 6px; padding: 4px 22px 4px 10px; font-weight: 600; min-width: 68px;
+}}
+#Header QComboBox#LangCombo:hover {{ background: #2c3e66; border-color: #4b6599; }}
+#Header QLabel#StdBadge {{
+    background: #1e2d4a; color: #93c5fd; border: 1px solid #35476e;
+    border-radius: 6px; padding: 4px 9px; font-size: 8.5pt; font-weight: 600;
+}}
+QTabWidget#SubTabs::pane {{ border: none; background: {C['panel']}; }}
+QTabWidget#SubTabs QTabBar::tab {{
+    background: #f1f5f9; color: {C['muted']}; border: 1px solid {C['border']};
+    border-radius: 6px; padding: 5px 10px; margin-right: 4px; margin-top: 6px; margin-bottom: 4px;
+    font-size: 8.5pt; font-weight: 500;
+}}
+QTabWidget#SubTabs QTabBar::tab:selected {{
+    background: #e3ebfb; color: {C['accent']}; border-color: {C['accent']}; font-weight: 600;
+}}
+QTabWidget#SubTabs QTabBar::tab:hover {{ color: {C['text']}; }}
 """
 
 

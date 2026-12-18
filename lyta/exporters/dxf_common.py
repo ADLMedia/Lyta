@@ -17,6 +17,8 @@ from lyta.core.dstv import (
 )
 from lyta.core.marking import build_dashed_segments
 from lyta.core.models import Hole, KIND_BENT, PartResult
+from lyta.core.section import compute_section_solid_quads
+from lyta.core.standards import PROJ_FIRST_ANGLE
 from lyta.core.utils import (
     _clean_dxf_tr_text,
     _safe_filename_part,
@@ -24,6 +26,7 @@ from lyta.core.utils import (
     fmt_thk,
     format_angle_val,
 )
+from lyta.i18n import t
 
 def _dstv_points_to_lwpoly(pts_r: list[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
     """DSTV kontur noktalarını (x, y, radyüs) kapalı LWPOLYLINE (x, y, bulge) listesine çevirir."""
@@ -170,6 +173,109 @@ def build_dxf_filename(
         used_names.add(f"{fk}/{stem.lower()}" if fk else stem.lower())
     return f"{stem}.dxf"
 
+def setup_dxf_layers(doc, mark_layer: str = "MARK") -> dict[str, dict]:
+    """R2000 DXF için standart katmanları, çizgi tiplerini (DASHED/CENTER/PHANTOM) ve çizgi kalınlıklarını kurar."""
+    doc.header["$INSUNITS"] = 4       # Milimetre
+    doc.header["$MEASUREMENT"] = 1    # Metrik
+    if "LYTA_ARIAL" not in doc.styles:
+        doc.styles.add("LYTA_ARIAL", font="arial.ttf")
+
+    m_lyr = mark_layer if mark_layer in ("MARK", "SCRIBE", "2") else "MARK"
+    specs = (
+        ("CUT", 1, "CONTINUOUS", 35),
+        (m_lyr, 2, "CONTINUOUS", 25),
+        ("DISPLAY", 7, "CONTINUOUS", 25),
+        ("OLCU", 3, "CONTINUOUS", 18),
+        ("ETIKET", 4, "CONTINUOUS", 18),
+        ("CERCEVE", 5, "CONTINUOUS", 30),
+        ("KESIT", 6, "CONTINUOUS", 35),
+        ("BASLIK", 7, "CONTINUOUS", 25),
+        ("PARCA_CERCEVE", 8, "CONTINUOUS", 18),
+        ("TARAMA", 8, "CONTINUOUS", 13),
+        ("GIZLI", 9, "DASHED", 18),
+        ("EKSEN", 30, "CENTER", 18),
+        ("KESIT_ISARET", 30, "PHANTOM", 35),
+    )
+    for lname, lcol, ltype, lw in specs:
+        lt_use = ltype if ltype in doc.linetypes else "CONTINUOUS"
+        if lname in doc.layers:
+            lyr = doc.layers.get(lname)
+            lyr.color = lcol
+            lyr.dxf.linetype = lt_use
+            lyr.dxf.lineweight = lw
+        else:
+            lyr = doc.layers.add(lname, color=lcol, linetype=lt_use)
+            lyr.dxf.lineweight = lw
+
+    return {
+        "cut": {"layer": "CUT", "color": 1, "linetype": "CONTINUOUS"},
+        "mark": {"layer": m_lyr, "color": 2, "linetype": "CONTINUOUS"},
+        "disp": {"layer": "DISPLAY", "color": 7, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"},
+        "disp_line": {"layer": "DISPLAY", "color": 7, "linetype": "CONTINUOUS"},
+        "olcu": {"layer": "OLCU", "color": 3, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"},
+        "etiket": {"layer": "ETIKET", "color": 4, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"},
+        "cerceve": {"layer": "CERCEVE", "color": 5, "linetype": "CONTINUOUS"},
+        "kesit": {"layer": "KESIT", "color": 6, "linetype": "CONTINUOUS"},
+        "baslik": {"layer": "BASLIK", "color": 7, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"},
+        "pcerceve": {"layer": "PARCA_CERCEVE", "color": 8, "linetype": "CONTINUOUS"},
+        "tarama": {"layer": "TARAMA", "color": 8, "linetype": "CONTINUOUS"},
+        "gizli": {"layer": "GIZLI", "color": 9, "linetype": "BYLAYER"},
+        "eksen": {"layer": "EKSEN", "color": 30, "linetype": "BYLAYER"},
+        "isaret": {"layer": "KESIT_ISARET", "color": 30, "linetype": "CONTINUOUS"},
+        "isaret_text": {"layer": "KESIT_ISARET", "color": 30, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"},
+    }
+
+
+def _emit_projection_symbol_dxf(
+    msp,
+    cx: float,
+    cy: float,
+    size: float,
+    projection: str,
+    line_attr: dict,
+    center_attr: dict,
+) -> None:
+    """ISO 128-30 (1. Açı) veya ASME Y14.3 (3. Açı) standart izdüşüm sembolünü çizer."""
+    r_big = max(size * 0.42, 3.0)
+    r_sm = r_big * 0.52
+    cone_w = r_big * 2.1
+    gap = r_big * 0.75
+
+    if projection == PROJ_FIRST_ANGLE:
+        # Sol: kesik koni, Sağ: eş merkezli iki daire
+        cone_x0 = cx - gap * 0.5 - cone_w
+        cone_x1 = cx - gap * 0.5
+        circ_x = cx + gap * 0.5 + r_big
+    else:
+        # 3. Açı: Sol: eş merkezli iki daire, Sağ: kesik koni
+        circ_x = cx - gap * 0.5 - r_big
+        cone_x0 = cx + gap * 0.5
+        cone_x1 = cx + gap * 0.5 + cone_w
+
+    # Kesik koni (sol kenar büyük, sağ kenar küçük — ISO/ASME standart yönü)
+    geom_attr = {k: v for k, v in line_attr.items() if k != "style"}
+    cl_geom_attr = {k: v for k, v in center_attr.items() if k != "style"}
+    msp.add_lwpolyline(
+        [
+            (round(cone_x0, 3), round(cy - r_big, 3)),
+            (round(cone_x1, 3), round(cy - r_sm, 3)),
+            (round(cone_x1, 3), round(cy + r_sm, 3)),
+            (round(cone_x0, 3), round(cy + r_big, 3)),
+        ],
+        close=True,
+        dxfattribs=geom_attr,
+    )
+    # Eş merkezli daireler
+    msp.add_circle((round(circ_x, 3), round(cy, 3)), round(r_big, 3), dxfattribs=geom_attr)
+    msp.add_circle((round(circ_x, 3), round(cy, 3)), round(r_sm, 3), dxfattribs=geom_attr)
+    # Eksen çizgileri
+    ext = r_big * 0.35
+    x_min = min(cone_x0, circ_x - r_big) - ext
+    x_max = max(cone_x1, circ_x + r_big) + ext
+    msp.add_line((round(x_min, 3), round(cy, 3)), (round(x_max, 3), round(cy, 3)), dxfattribs=cl_geom_attr)
+    msp.add_line((round(circ_x, 3), round(cy - r_big - ext, 3)), (round(circ_x, 3), round(cy + r_big + ext, 3)), dxfattribs=cl_geom_attr)
+
+
 def _emit_section_profile_dxf(
     msp,
     sec_g: dict,
@@ -178,71 +284,33 @@ def _emit_section_profile_dxf(
     wall_attr: dict,
     gizli_attr: dict,
     center_attr: dict,
+    tarama_attr: dict | None = None,
+    thickness: float = 8.0,
 ) -> None:
-    """Kesit profilini çizer; A-A düzleminin kestiği deliklerde duvarı fiziksel olarak kesip açar, diğerlerini kesikli gösterir."""
+    """ISO 128-40 / DIN ISO 128-50 / ASME Y14.3 kurallarına uygun Kesit A-A çizer.
+
+    - Dolu çelik bölgeleri (kesilen delikler hariç) 45° ANSI31 HATCH ile taranır.
+    - Sacın dış ve iç kenar profili (thick_poly) HER ZAMAN kesintisiz kapalı çizgi olarak çizilir
+      (delik arkasında sac devam ettiği için yarık gibi koparılmaz).
+    - Kesilen delik duvarları dolu çizgi, gizli delik duvarları kesikli (DASHED), eksenler CENTER çizilir.
+    """
+    # 1. Dolu çelik bölgelerine 45° ANSI31 tarama (kesilen delik içleri taranmaz!)
+    solid_quads = compute_section_solid_quads(sec_g)
+    if solid_quads:
+        h_attr = tarama_attr or {"layer": "TARAMA", "color": 8, "linetype": "CONTINUOUS"}
+        h_scale = round(max(0.35, min(2.5, max(float(thickness), 1.0) / 4.5)), 2)
+        hatch = msp.add_hatch(dxfattribs=h_attr)
+        hatch.set_pattern_fill("ANSI31", scale=h_scale, angle=0.0)
+        for quad in solid_quads:
+            pts = [sp_fn(pt) for pt in quad]
+            if len(pts) >= 3:
+                hatch.paths.add_polyline_path(pts, is_closed=True)
+
+    # 2. Sac dış ve iç sürekli kapalı konturu (asla koparılmaz!)
+    msp.add_lwpolyline([sp_fn(pt) for pt in sec_g["thick_poly"]], close=True, dxfattribs=wall_attr)
+
+    # 3. Kesit duvarı delik yan kenarları ve nokta-kesik eksen çizgileri
     sec_holes: list[dict] = sec_g.get("sec_holes") or []
-    cut_by_seg: dict[int, list[tuple[float, float]]] = {}
-    for sh in sec_holes:
-        if sh["is_cut"]:
-            cut_by_seg.setdefault(sh["seg"], []).append((sh["s_lo"], sh["s_hi"]))
-
-    if not cut_by_seg or "top_s" not in sec_g or "bot_s" not in sec_g:
-        msp.add_lwpolyline([sp_fn(pt) for pt in sec_g["thick_poly"]], close=True, dxfattribs=wall_attr)
-    else:
-        nodes = sec_g["nodes"]
-        top_s = sec_g["top_s"]
-        bot_s = sec_g["bot_s"]
-        m_seg = len(nodes) - 1
-        # Başlangıç ve bitiş uç kapakları
-        msp.add_line(sp_fn(bot_s[0]), sp_fn(top_s[0]), dxfattribs=wall_attr)
-        msp.add_line(sp_fn(top_s[-1]), sp_fn(bot_s[-1]), dxfattribs=wall_attr)
-
-        for k in range(m_seg):
-            ax, ay = nodes[k]
-            bx, by = nodes[k + 1]
-            L_k = max(math.hypot(bx - ax, by - ay), 1e-6)
-            ux, uy = (bx - ax) / L_k, (by - ay) / L_k
-            raw_cuts = sorted(cut_by_seg.get(k, []))
-            if not raw_cuts:
-                msp.add_line(sp_fn(top_s[k]), sp_fn(top_s[k + 1]), dxfattribs=wall_attr)
-                msp.add_line(sp_fn(bot_s[k]), sp_fn(bot_s[k + 1]), dxfattribs=wall_attr)
-                continue
-            # Üst ve alt kenar çizgilerini kesilen delik aralıklarında böl
-            merged_iv: list[tuple[float, float]] = []
-            for lo, hi in raw_cuts:
-                if merged_iv and lo <= merged_iv[-1][1] + 0.5:
-                    merged_iv[-1] = (merged_iv[-1][0], max(merged_iv[-1][1], hi))
-                else:
-                    merged_iv.append((lo, hi))
-
-            for face_pts in (top_s, bot_s):
-                p0x, p0y = face_pts[k]
-                p1x, p1y = face_pts[k + 1]
-                t0 = (p0x - ax) * ux + (p0y - ay) * uy
-                t1 = (p1x - ax) * ux + (p1y - ay) * uy
-                # Face segmentini t0..t1 ekseninde kes
-                cur = t0
-                for lo, hi in merged_iv:
-                    c_lo = max(cur, min(t1, lo))
-                    c_hi = max(c_lo, min(t1, hi))
-                    if c_lo > cur + 0.2:
-                        f0 = (cur - t0) / max(t1 - t0, 1e-6)
-                        f1 = (c_lo - t0) / max(t1 - t0, 1e-6)
-                        msp.add_line(
-                            sp_fn((p0x + f0 * (p1x - p0x), p0y + f0 * (p1y - p0y))),
-                            sp_fn((p0x + f1 * (p1x - p0x), p0y + f1 * (p1y - p0y))),
-                            dxfattribs=wall_attr,
-                        )
-                    cur = max(cur, c_hi)
-                if t1 > cur + 0.2:
-                    f0 = (cur - t0) / max(t1 - t0, 1e-6)
-                    msp.add_line(
-                        sp_fn((p0x + f0 * (p1x - p0x), p0y + f0 * (p1y - p0y))),
-                        sp_fn((p1x, p1y)),
-                        dxfattribs=wall_attr,
-                    )
-
-    # Kesit duvarı delik yan kenarları ve eksen çizgileri
     for sh in sec_holes:
         w_attr = wall_attr if sh["is_cut"] else gizli_attr
         msp.add_line(sp_fn(sh["lo_bot"]), sp_fn(sh["lo_top"]), dxfattribs=w_attr)
@@ -316,19 +384,30 @@ def _emit_bent_3views_to_msp(
     gizli_attr: dict,
     olcu_attr: dict,
     etiket_attr: dict,
+    tarama_attr: dict | None = None,
+    eksen_attr: dict | None = None,
+    lang: str = "tr",
 ) -> None:
-    """Bükümlü parçanın 1:1 3 ortografik görünüşünü (Üst, Ön, Kesit A-A), gerçek et kalınlığı, delikler ve A-A kesit işaretleriyle çizer."""
+    """Bükümlü parçanın 1:1 3 ortografik görünüşünü (ISO 1. Açı veya ASME 3. Açı), 45° kesit taraması ve delikleriyle çizer."""
     L_b = v3["bend_len"]
     sec_w = v3["sec_w"]
     sec_h = v3["sec_h"]
     sec1 = v3["sec1"]
     th = v3["th"]
     sec_th = v3["sec_th"]
+    projection = v3.get("projection", PROJ_FIRST_ANGLE)
+    cl_attr = eksen_attr or isaret_attr
 
     front_x0 = ox + v3["left_m"]
-    front_y0 = oy + v3["bot_m"]
     top_x0 = front_x0
-    top_y0 = front_y0 + sec_h + v3["v_gap"]
+    if projection == PROJ_FIRST_ANGLE:
+        # ISO 128 / DIN (1. Açı): Ön Görünüş ÜSTTE, Üst Görünüş ALTTA
+        top_y0 = oy + v3["bot_m"]
+        front_y0 = top_y0 + sec_w + v3["v_gap"]
+    else:
+        # ASME Y14.3 (3. Açı): Üst Görünüş ÜSTTE, Ön Görünüş ALTTA
+        front_y0 = oy + v3["bot_m"]
+        top_y0 = front_y0 + sec_h + v3["v_gap"]
 
     def _emit_proj_holes(hlist: list[dict], bx: float, by: float) -> None:
         for h in hlist:
@@ -349,11 +428,11 @@ def _emit_bent_3views_to_msp(
                     round(h["d"] / 2.0, 4),
                     dxfattribs=kesit_attr,
                 )
-            # Delik artı eksen çizgisi
+            # Delik artı eksen çizgisi (EKSEN - CENTER)
             msp.add_line((round(cx_h - abs(h["ex"]) / 2.0 - r_ext, 3), round(cy_h, 3)),
-                         (round(cx_h + abs(h["ex"]) / 2.0 + r_ext, 3), round(cy_h, 3)), dxfattribs=isaret_attr)
+                         (round(cx_h + abs(h["ex"]) / 2.0 + r_ext, 3), round(cy_h, 3)), dxfattribs=cl_attr)
             msp.add_line((round(cx_h, 3), round(cy_h - abs(h["ey"]) / 2.0 - r_ext, 3)),
-                         (round(cx_h, 3), round(cy_h + abs(h["ey"]) / 2.0 + r_ext, 3)), dxfattribs=isaret_attr)
+                         (round(cx_h, 3), round(cy_h + abs(h["ey"]) / 2.0 + r_ext, 3)), dxfattribs=cl_attr)
 
     def _emit_wall_holes(wlist: list[dict], bx: float, by: float) -> None:
         """Sac et kalınlığı içinden geçen delikleri kesikli duvar çizgisi + eksen çizgisiyle gösterir."""
@@ -368,9 +447,9 @@ def _emit_bent_3views_to_msp(
                 msp.add_line((round(zx, 3), round(y_lo, 3)), (round(zx, 3), round(y_hi, 3)), dxfattribs=gizli_attr)
             ext_cl = max((y_hi - y_lo) * 0.35, 2.5)
             zm = bx + wh["z_mid"]
-            msp.add_line((round(zm, 3), round(y_lo - ext_cl, 3)), (round(zm, 3), round(y_hi + ext_cl, 3)), dxfattribs=isaret_attr)
+            msp.add_line((round(zm, 3), round(y_lo - ext_cl, 3)), (round(zm, 3), round(y_hi + ext_cl, 3)), dxfattribs=cl_attr)
 
-    # 1. ÖN GÖRÜNÜŞ (Sol Alt: L_b x sec_h)
+    # 1. ÖN GÖRÜNÜŞ (L_b x sec_h)
     msp.add_lwpolyline(
         [(round(front_x0 + px, 4), round(front_y0 + py, 4)) for px, py in v3["front_outline"]],
         close=True,
@@ -383,28 +462,27 @@ def _emit_bent_3views_to_msp(
             dxfattribs=kesit_attr,
         )
     for fv in v3["front_hid_v"]:
-        for s0, s1 in build_dashed_segments(0.0, L_b, max(th * 1.2, 10.0), max(th * 0.6, 5.0), margin=0.0):
-            msp.add_line(
-                (round(front_x0 + s0, 4), round(front_y0 + fv, 4)),
-                (round(front_x0 + s1, 4), round(front_y0 + fv, 4)),
-                dxfattribs=gizli_attr,
-            )
+        msp.add_line(
+            (round(front_x0, 4), round(front_y0 + fv, 4)),
+            (round(front_x0 + L_b, 4), round(front_y0 + fv, 4)),
+            dxfattribs=gizli_attr,
+        )
     _emit_proj_holes(v3["front_holes"], front_x0, front_y0)
     _emit_wall_holes(v3["front_wall_holes"], front_x0, front_y0)
 
-    msp.add_text("ÖN GÖRÜNÜŞ (1:1)", height=round(th * 0.95, 2), dxfattribs=etiket_attr).set_placement(
-        (round(front_x0, 3), round(front_y0 + sec_h + th * 1.35, 3)), align=TextEntityAlignment.MIDDLE_LEFT
+    msp.add_text(t("dxf.front_view", lang), height=round(th * 0.95, 2), dxfattribs=etiket_attr).set_placement(
+        (round(front_x0, 3), round(front_y0 + sec_h + th * 1.45, 3)), align=TextEntityAlignment.MIDDLE_LEFT
     )
     _dxf_dim_linear(
         msp, (front_x0, front_y0), (front_x0 + L_b, front_y0),
-        -th * 2.1, f"BOY {fmt_mm(L_b)}", olcu_attr, th * 0.92,
+        -th * 2.1, f"{t('dxf.length_lbl', lang)} {fmt_mm(L_b)}", olcu_attr, th * 0.92,
     )
     _dxf_dim_linear(
         msp, (front_x0, front_y0), (front_x0, front_y0 + sec_h),
         th * 2.1, fmt_mm(sec_h), olcu_attr, th * 0.92,
     )
 
-    # 2. ÜST GÖRÜNÜŞ (Sol Üst: L_b x sec_w) + A-A KESİT İŞARETLERİ
+    # 2. ÜST GÖRÜNÜŞ (L_b x sec_w) + A-A KESİT İŞARETLERİ
     msp.add_lwpolyline(
         [(round(top_x0 + px, 4), round(top_y0 + py, 4)) for px, py in v3["top_outline"]],
         close=True,
@@ -417,20 +495,25 @@ def _emit_bent_3views_to_msp(
             dxfattribs=kesit_attr,
         )
     for tu in v3["top_hid_u"]:
-        for s0, s1 in build_dashed_segments(0.0, L_b, max(th * 1.2, 10.0), max(th * 0.6, 5.0), margin=0.0):
-            msp.add_line(
-                (round(top_x0 + s0, 4), round(top_y0 + tu, 4)),
-                (round(top_x0 + s1, 4), round(top_y0 + tu, 4)),
-                dxfattribs=gizli_attr,
-            )
+        msp.add_line(
+            (round(top_x0, 4), round(top_y0 + tu, 4)),
+            (round(top_x0 + L_b, 4), round(top_y0 + tu, 4)),
+            dxfattribs=gizli_attr,
+        )
     _emit_proj_holes(v3["top_holes"], top_x0, top_y0)
     _emit_wall_holes(v3["top_wall_holes"], top_x0, top_y0)
 
-    ext = max(th * 2.0, 18.0)
+    ext = max(th * 1.8, 16.0)
     h_sum = v3.get("hole_summary", "")
-    top_title = f"ÜST GÖRÜNÜŞ (1:1)  -  {h_sum}" if h_sum else "ÜST GÖRÜNÜŞ (1:1)"
+    top_title_base = t("dxf.top_view", lang)
+    top_title = f"{top_title_base}  -  {h_sum}" if h_sum else top_title_base
+    top_title_y = (
+        top_y0 - ext - th * 1.65
+        if projection == PROJ_FIRST_ANGLE
+        else top_y0 + sec_w + ext + th * 2.1
+    )
     msp.add_text(top_title, height=round(th * 0.95, 2), dxfattribs=etiket_attr).set_placement(
-        (round(top_x0, 3), round(top_y0 + sec_w + ext + th * 2.1, 3)), align=TextEntityAlignment.MIDDLE_LEFT
+        (round(top_x0, 3), round(top_title_y, 3)), align=TextEntityAlignment.MIDDLE_LEFT
     )
     _dxf_dim_linear(
         msp, (top_x0, top_y0), (top_x0, top_y0 + sec_w),
@@ -465,16 +548,16 @@ def _emit_bent_3views_to_msp(
             align=TextEntityAlignment.MIDDLE_LEFT,
         )
 
-    # 3. KESİT A-A (Sağ Taraf: 1:1 gerçek kıvrılmış profil + fiziksel delik kesitleri!)
+    # 3. KESİT A-A (Sağ Taraf: 1:1 gerçek kıvrılmış profil + 45° tarama + taranmamış delikler!)
     sec_x0 = front_x0 + L_b + v3["h_gap"]
-    sec_y0 = max(oy + sec_th * 5.0, front_y0 + ((top_y0 + sec_w - front_y0) - sec_h) / 2.0)
+    sec_y0 = front_y0
 
     def _sp3(pt: tuple[float, float]) -> tuple[float, float]:
         return (round(sec_x0 + pt[0], 4), round(sec_y0 + pt[1], 4))
 
-    dim_lbl = "İÇ ÖLÇÜ" if v3["dim_mode"] == "INNER" else "DIŞ ÖLÇÜ"
+    dim_lbl = t("dxf.inner_dim", lang) if v3["dim_mode"] == "INNER" else t("dxf.outer_dim", lang)
     msp.add_text(
-        f"KESİT A-A (1:1 - {dim_lbl} - t={fmt_thk(v3['t'])} mm)",
+        f"{t('dxf.section_aa', lang)} (1:1 - {dim_lbl} - t={fmt_thk(v3['t'])} mm)",
         height=round(sec_th * 0.98, 2),
         dxfattribs=etiket_attr,
     ).set_placement(
@@ -485,7 +568,9 @@ def _emit_bent_3views_to_msp(
         msp, sec1, _sp3,
         wall_attr=kesit_attr,
         gizli_attr=gizli_attr,
-        center_attr=isaret_attr,
+        center_attr=cl_attr,
+        tarama_attr=tarama_attr,
+        thickness=v3["t"],
     )
 
     for sg in sec1["segments"]:
@@ -498,11 +583,12 @@ def _emit_bent_3views_to_msp(
             sec_th * 0.85,
         )
 
+    in_short = t("dxf.inner_angle_short", lang)
     for crn in sec1["corners"]:
         cx_c, cy_c = _sp3(crn["pt"])
         ox_c, oy_c = crn["out_dir"]
         tag = f"B{crn['index']}:" if len(sec1["corners"]) > 1 else ""
-        c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° (İÇ {format_angle_val(crn['inner_angle'])}°)"
+        c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° ({in_short} {format_angle_val(crn['inner_angle'])}°)"
         msp.add_line(
             (cx_c, cy_c),
             (round(cx_c + ox_c * sec_th * 2.8, 3), round(cy_c + oy_c * sec_th * 2.8, 3)),
@@ -517,4 +603,21 @@ def _emit_bent_3views_to_msp(
         msp.add_text(c_lbl, height=round(sec_th * 0.82, 2), dxfattribs=etiket_attr).set_placement(
             (round(cx_c + ox_c * sec_th * 3.1, 3), round(cy_c + oy_c * sec_th * 3.1, 3)),
             align=c_align,
+        )
+
+    # Standart izdüşüm sembolü (ISO 1. Açı: sağ alt boşlukta | ASME 3. Açı: sağ üst boşlukta)
+    sym_size = max(th * 2.2, 16.0)
+    sym_cx = sec_x0 + sec_w * 0.5
+    if projection == PROJ_FIRST_ANGLE:
+        sym_cy = oy + max(v3["bot_m"] * 0.45, sym_size * 0.9)
+        can_draw = sym_cy + sym_size * 0.8 < sec_y0 - sec_th * 2.5
+    else:
+        sym_cy = top_y0 + sec_w * 0.5
+        can_draw = sym_cy - sym_size * 1.1 > sec_y0 + sec_h + max(sec_th * 5.0, 30.0)
+    if can_draw:
+        _emit_projection_symbol_dxf(msp, sym_cx, sym_cy, sym_size, projection, etiket_attr, cl_attr)
+        proj_lbl = t("dxf.proj_first", lang) if projection == PROJ_FIRST_ANGLE else t("dxf.proj_third", lang)
+        msp.add_text(proj_lbl, height=round(th * 0.72, 2), dxfattribs=etiket_attr).set_placement(
+            (round(sym_cx, 3), round(sym_cy - sym_size * 0.72, 3)),
+            align=TextEntityAlignment.MIDDLE_CENTER,
         )

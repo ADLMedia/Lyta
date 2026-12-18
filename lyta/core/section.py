@@ -485,7 +485,96 @@ def _project_holes_to_section_walls(sec_g: dict, holes_3d: list[dict], cut_z: fl
             }
     return list(merged.values())
 
-def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict | None:
+
+def compute_section_solid_quads(sec_g: dict) -> list[list[tuple[float, float]]]:
+    """Kesit A-A içindeki dolu çelik bölgelerini (kesilen delikler hariç) ayrık kapalı dörtgenler olarak döner.
+
+    Hem DXF 45° ANSI31 HATCH taramasında hem de PDF/önizleme 45° tarama çiziminde kullanılır.
+    Köşe gönyeleriyle (miter) çakışma veya boşluk oluşmaz.
+    """
+    nodes = sec_g.get("nodes") or []
+    top_s = sec_g.get("top_s") or []
+    bot_s = sec_g.get("bot_s") or []
+    m_seg = len(nodes) - 1
+    if m_seg < 1 or len(top_s) < m_seg + 1 or len(bot_s) < m_seg + 1:
+        tp = sec_g.get("thick_poly") or []
+        return [tp] if len(tp) >= 3 else []
+
+    sec_holes: list[dict] = sec_g.get("sec_holes") or []
+    cut_by_seg: dict[int, list[tuple[float, float]]] = {}
+    for sh in sec_holes:
+        if sh.get("is_cut"):
+            cut_by_seg.setdefault(int(sh["seg"]), []).append((float(sh["s_lo"]), float(sh["s_hi"])))
+
+    quads: list[list[tuple[float, float]]] = []
+    for k in range(m_seg):
+        ax, ay = nodes[k]
+        bx, by = nodes[k + 1]
+        L_k = max(math.hypot(bx - ax, by - ay), 1e-6)
+        ux, uy = (bx - ax) / L_k, (by - ay) / L_k
+        nx, ny = -uy, ux
+
+        raw_cuts = sorted(cut_by_seg.get(k, []))
+        if not raw_cuts:
+            quads.append([bot_s[k], bot_s[k + 1], top_s[k + 1], top_s[k]])
+            continue
+
+        # Kesilen delik aralıklarını birleştir
+        merged_iv: list[tuple[float, float]] = []
+        for lo, hi in raw_cuts:
+            if merged_iv and lo <= merged_iv[-1][1] + 0.4:
+                merged_iv[-1] = (merged_iv[-1][0], max(merged_iv[-1][1], hi))
+            else:
+                merged_iv.append((lo, hi))
+
+        t0_top = (top_s[k][0] - ax) * ux + (top_s[k][1] - ay) * uy
+        t1_top = (top_s[k + 1][0] - ax) * ux + (top_s[k + 1][1] - ay) * uy
+        t0_bot = (bot_s[k][0] - ax) * ux + (bot_s[k][1] - ay) * uy
+        t1_bot = (bot_s[k + 1][0] - ax) * ux + (bot_s[k + 1][1] - ay) * uy
+        safe_lo = max(t0_top, t0_bot) + 0.15
+        safe_hi = min(t1_top, t1_bot) - 0.15
+
+        clamped: list[tuple[float, float]] = []
+        for lo, hi in merged_iv:
+            c_lo = max(safe_lo, min(safe_hi, lo))
+            c_hi = max(c_lo, min(safe_hi, hi))
+            if c_hi > c_lo + 0.2:
+                clamped.append((c_lo, c_hi))
+
+        if not clamped:
+            quads.append([bot_s[k], bot_s[k + 1], top_s[k + 1], top_s[k]])
+            continue
+
+        ht_top = abs((top_s[k][0] - ax) * nx + (top_s[k][1] - ay) * ny)
+        ht_bot = abs((bot_s[k][0] - ax) * nx + (bot_s[k][1] - ay) * ny)
+        ht_k = (ht_top + ht_bot) / 2.0
+
+        def _pt_top(sv: float) -> tuple[float, float]:
+            return (round(ax + sv * ux + ht_k * nx, 4), round(ay + sv * uy + ht_k * ny, 4))
+
+        def _pt_bot(sv: float) -> tuple[float, float]:
+            return (round(ax + sv * ux - ht_k * nx, 4), round(ay + sv * uy - ht_k * ny, 4))
+
+        cur_bot, cur_top = bot_s[k], top_s[k]
+        for c_lo, c_hi in clamped:
+            lo_bot, lo_top = _pt_bot(c_lo), _pt_top(c_lo)
+            if math.hypot(lo_bot[0] - cur_bot[0], lo_bot[1] - cur_bot[1]) > 0.2 or math.hypot(
+                lo_top[0] - cur_top[0], lo_top[1] - cur_top[1]
+            ) > 0.2:
+                quads.append([cur_bot, lo_bot, lo_top, cur_top])
+            cur_bot, cur_top = _pt_bot(c_hi), _pt_top(c_hi)
+
+        if math.hypot(bot_s[k + 1][0] - cur_bot[0], bot_s[k + 1][1] - cur_bot[1]) > 0.2 or math.hypot(
+            top_s[k + 1][0] - cur_top[0], top_s[k + 1][1] - cur_top[1]
+        ) > 0.2:
+            quads.append([cur_bot, bot_s[k + 1], top_s[k + 1], cur_top])
+
+    return quads
+
+
+def compute_bent_3views_data(
+    res: PartResult, dim_mode: str = "OUTER", projection: str = "FIRST_ANGLE"
+) -> dict | None:
     """Bükümlü parça için 1:1 ölçekli 3 ortografik görünüş (Üst, Ön, Kesit A-A), gerçek et kalınlığı ve delik verisini hesaplar."""
     sec = compute_bend_section_data(res, dim_mode=dim_mode)
     if not sec or not res.output_lines:
@@ -641,6 +730,7 @@ def compute_bent_3views_data(res: PartResult, dim_mode: str = "OUTER") -> dict |
         "sec_h": sec_h,
         "t": t,
         "dim_mode": sec["dim_mode"],
+        "projection": projection,
         "cut_z": sec["cut_z"],
         "hole_summary": sec.get("hole_summary", ""),
         "top_outline": top_outline,

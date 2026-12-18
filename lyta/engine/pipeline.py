@@ -19,6 +19,7 @@ from lyta.core.models import (
     KIND_SKIP,
     PartResult,
 )
+from lyta.core.standards import resolve_standard
 from lyta.core.utils import detect_project_name, fmt_thk, format_bend_label
 from lyta.engine.analyzer import analyze_directory, analyze_file, preview_geometry
 from lyta.exporters.csv_report import write_part_list_csv
@@ -225,11 +226,14 @@ class LytaEngine:
                 pdf_dir = output_dir or (
                     os.path.join(src_dir, "Lyta_DXF") if fmt == "BOTH" else src_dir
                 )
+                std = resolve_standard(s.drawing_standard, s.language)
                 report.pdf_path = export_bend_pdf(
                     bent_todo,
                     os.path.join(pdf_dir, "abkant_bukum_foyu.pdf"),
                     project_name=proj,
                     dim_mode=s.section_dim_mode,
+                    lang=s.language,
+                    standard=std.code,
                 )
                 report.pdf_pages = len(bent_todo)
                 _log(f"  ✓ Abkant büküm föyü PDF yazıldı ({report.pdf_pages} sayfa): {report.pdf_path}")

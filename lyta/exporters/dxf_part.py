@@ -13,6 +13,7 @@ from lyta.core.config import Settings
 from lyta.core.marking import build_vector_text_strokes, sanitize_dxf_text
 from lyta.core.models import BendLine, KIND_BENT, PartResult
 from lyta.core.section import compute_bend_section_data, compute_bent_3views_data
+from lyta.core.standards import resolve_standard
 from lyta.core.utils import (
     _clean_dxf_tr_text,
     fmt_mm,
@@ -27,46 +28,25 @@ from lyta.exporters.dxf_common import (
     _lwpoly_bbox,
     _slot_to_lwpoly,
     extract_plate_dxf_geometry,
+    setup_dxf_layers,
 )
+from lyta.i18n import t
 
 def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
     """Parçayı 1:1 ölçekli DXF R2000 (mm) dosyasına aktarır."""
     if not res.output_lines:
         raise ValueError("DXF için çıktı verisi yok")
 
+    lang = s.language
+    std = resolve_standard(s.drawing_standard, lang)
+
     # Bükümlü parçalarda 'Sadece 3 görünüş + kesit' modu açıksa düz açınım (CUT) yerine 1:1 3 görünüş çizilir
     if res.kind == KIND_BENT and s.bend_section_only:
-        v3 = compute_bent_3views_data(res, dim_mode=s.section_dim_mode)
+        v3 = compute_bent_3views_data(res, dim_mode=s.section_dim_mode, projection=std.projection)
         if v3:
-            doc = ezdxf.new("R2000")
-            doc.header["$INSUNITS"] = 4
-            doc.header["$MEASUREMENT"] = 1
-            if "LYTA_ARIAL" not in doc.styles:
-                doc.styles.add("LYTA_ARIAL", font="arial.ttf")
-            for lname, lcol in (
-                ("KESIT", 6),
-                ("KESIT_ISARET", 30),
-                ("GIZLI", 9),
-                ("OLCU", 3),
-                ("ETIKET", 4),
-                ("CERCEVE", 5),
-                ("BASLIK", 7),
-            ):
-                if lname in doc.layers:
-                    lyr = doc.layers.get(lname)
-                    lyr.color = lcol
-                    lyr.dxf.linetype = "CONTINUOUS"
-                else:
-                    doc.layers.add(lname, color=lcol, linetype="CONTINUOUS")
+            doc = ezdxf.new("R2000", setup=True)
+            lyrs = setup_dxf_layers(doc, s.dxf_mark_layer)
             msp = doc.modelspace()
-            kesit_attr = {"layer": "KESIT", "color": 6, "linetype": "CONTINUOUS"}
-            isaret_attr = {"layer": "KESIT_ISARET", "color": 30, "linetype": "CONTINUOUS"}
-            isaret_text_attr = {"layer": "KESIT_ISARET", "color": 30, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
-            gizli_attr = {"layer": "GIZLI", "color": 9, "linetype": "CONTINUOUS"}
-            olcu_attr = {"layer": "OLCU", "color": 3, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
-            etiket_attr = {"layer": "ETIKET", "color": 4, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
-            cerceve_attr = {"layer": "CERCEVE", "color": 5, "linetype": "CONTINUOUS"}
-            baslik_attr = {"layer": "BASLIK", "color": 7, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
 
             pad = max(v3["th"] * 2.5, 30.0)
             hdr_h = max(v3["th"] * 3.8, 42.0)
@@ -74,8 +54,15 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             t_sub = hdr_h * 0.23
             poz_lbl = _clean_dxf_tr_text(res.piece or os.path.splitext(res.filename)[0]) or "PARÇA"
             mat_lbl = _clean_dxf_tr_text(res.material_new or res.material_old or "MS") or "MS"
-            hdr_txt1 = f"POZ: {poz_lbl}  |  ADET: {res.qty or '1'}  |  SADECE 3 GÖRÜNÜŞ KESİT (1:1 - AÇINIM YOK)"
-            hdr_txt2 = f"Malzeme: {mat_lbl}  |  Kalınlık t={fmt_thk(v3['t'])} mm  |  Boy: {fmt_mm(v3['bend_len'])} mm  |  Kıvrılmış Zarf: {fmt_mm(v3['sec_w'])} × {fmt_mm(v3['sec_h'])} mm"
+            hdr_txt1 = (
+                f"{t('dxf.pos', lang)}: {poz_lbl}  |  {t('dxf.qty', lang)}: {res.qty or '1'}  |  "
+                f"{t('dxf.only_3views_tag', lang)}  [{std.short_label}]"
+            )
+            hdr_txt2 = (
+                f"{t('dxf.material', lang)}: {mat_lbl}  |  {t('dxf.thickness', lang)} t={fmt_thk(v3['t'])} mm  |  "
+                f"{t('dxf.length', lang)}: {fmt_mm(v3['bend_len'])} mm  |  "
+                f"{t('dxf.folded_env', lang)}: {fmt_mm(v3['sec_w'])} × {fmt_mm(v3['sec_h'])} mm"
+            )
             min_hdr_w = max(len(hdr_txt1) * t_main * 0.68, len(hdr_txt2) * t_sub * 0.66) + pad * 2.0
             box_w = max(v3["total_w"] + 2.0 * pad, min_hdr_w)
             box_h = v3["total_h"] + 2.0 * pad + hdr_h
@@ -83,29 +70,32 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             msp.add_lwpolyline(
                 [(0.0, 0.0), (round(box_w, 3), 0.0), (round(box_w, 3), round(box_h, 3)), (0.0, round(box_h, 3))],
                 close=True,
-                dxfattribs=cerceve_attr,
+                dxfattribs=lyrs["cerceve"],
             )
             div_y = box_h - hdr_h
-            msp.add_line((0.0, round(div_y, 3)), (round(box_w, 3), round(div_y, 3)), dxfattribs=cerceve_attr)
+            msp.add_line((0.0, round(div_y, 3)), (round(box_w, 3), round(div_y, 3)), dxfattribs=lyrs["cerceve"])
             msp.add_text(
                 hdr_txt1,
                 height=round(t_main, 2),
-                dxfattribs=baslik_attr,
+                dxfattribs=lyrs["baslik"],
             ).set_placement((round(pad * 0.7, 2), round(box_h - hdr_h * 0.34, 2)), align=TextEntityAlignment.MIDDLE_LEFT)
             msp.add_text(
                 hdr_txt2,
                 height=round(t_sub, 2),
-                dxfattribs=etiket_attr,
+                dxfattribs=lyrs["etiket"],
             ).set_placement((round(pad * 0.7, 2), round(div_y + hdr_h * 0.25, 2)), align=TextEntityAlignment.MIDDLE_LEFT)
 
             _emit_bent_3views_to_msp(
                 msp, v3, pad, pad,
-                kesit_attr=kesit_attr,
-                isaret_attr=isaret_attr,
-                isaret_text_attr=isaret_text_attr,
-                gizli_attr=gizli_attr,
-                olcu_attr=olcu_attr,
-                etiket_attr=etiket_attr,
+                kesit_attr=lyrs["kesit"],
+                isaret_attr=lyrs["isaret"],
+                isaret_text_attr=lyrs["isaret_text"],
+                gizli_attr=lyrs["gizli"],
+                olcu_attr=lyrs["olcu"],
+                etiket_attr=lyrs["etiket"],
+                tarama_attr=lyrs["tarama"],
+                eksen_attr=lyrs["eksen"],
+                lang=lang,
             )
             os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
             doc.saveas(target_path)
@@ -118,26 +108,14 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
     min_x, min_y, max_x, max_y = _lwpoly_bbox(outer)
     dx, dy = min_x, min_y
 
-    doc = ezdxf.new("R2000")
-    doc.header["$INSUNITS"] = 4       # Milimetre
-    doc.header["$MEASUREMENT"] = 1    # Metrik
-    if "LYTA_ARIAL" not in doc.styles:
-        doc.styles.add("LYTA_ARIAL", font="arial.ttf")
-
-    mark_layer = s.dxf_mark_layer if s.dxf_mark_layer in ("MARK", "SCRIBE", "2") else "MARK"
-    for lname, lcol in (("CUT", 1), (mark_layer, 2), ("DISPLAY", 7)):
-        if lname in doc.layers:
-            lyr = doc.layers.get(lname)
-            lyr.color = lcol
-            lyr.dxf.linetype = "CONTINUOUS"
-        else:
-            doc.layers.add(lname, color=lcol, linetype="CONTINUOUS")
+    doc = ezdxf.new("R2000", setup=True)
+    lyrs = setup_dxf_layers(doc, s.dxf_mark_layer)
 
     msp = doc.modelspace()
-    cut_attr = {"layer": "CUT", "color": 1, "linetype": "CONTINUOUS"}
-    mark_attr = {"layer": mark_layer, "color": 2, "linetype": "CONTINUOUS"}
-    disp_attr = {"layer": "DISPLAY", "color": 7, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
-    disp_line_attr = {"layer": "DISPLAY", "color": 7, "linetype": "CONTINUOUS"}
+    cut_attr = lyrs["cut"]
+    mark_attr = lyrs["mark"]
+    disp_attr = lyrs["disp"]
+    disp_line_attr = lyrs["disp_line"]
 
     msp.add_lwpolyline(
         [(round(x - dx, 4), round(y - dy, 4), 0.0, 0.0, b) for x, y, b in outer],
@@ -295,17 +273,18 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 close=True,
                 dxfattribs=disp_line_attr,
             )
-            mode_lbl = "İÇ YÜZEY ÖLÇÜLERİ" if sec.get("dim_mode") == "INNER" else "DIŞ YÜZEY ÖLÇÜLERİ"
+            mode_lbl = t("dxf.inner_dim", lang) if sec.get("dim_mode") == "INNER" else t("dxf.outer_dim", lang)
             msp.add_text(
-                f"KESİT A-A (1:1 ÖLÇEK - {mode_lbl})",
+                f"{t('dxf.section_aa', lang)} (1:1 - {mode_lbl})",
                 height=round(title_h, 2),
                 dxfattribs=disp_attr,
             ).set_placement((round(bx0 + 12.0, 2), round(by0 + box_h - row_h * 0.9, 2)))
             poz_lbl = _clean_dxf_tr_text(res.piece or os.path.splitext(res.filename)[0])
             mat_lbl = _clean_dxf_tr_text(res.material_new or res.material_old)
-            bd0_tag = "  |  DÜŞÜMSÜZ AÇINIM (BD=0)" if sec.get("bd_zero") else ""
+            bd0_tag = f"  |  {t('dxf.bd_zero_note', lang)}" if sec.get("bd_zero") else ""
             msp.add_text(
-                f"POZ: {poz_lbl}  |  {mat_lbl}  t={fmt_thk(sec['t'])} mm  |  Adet: {res.qty or '1'}  |  Boy: {fmt_mm(sec['bend_len'])} mm{bd0_tag}",
+                f"{t('dxf.pos', lang)}: {poz_lbl}  |  {mat_lbl}  t={fmt_thk(sec['t'])} mm  |  "
+                f"{t('dxf.qty', lang)}: {res.qty or '1'}  |  {t('dxf.length', lang)}: {fmt_mm(sec['bend_len'])} mm{bd0_tag}",
                 height=round(sub_h, 2),
                 dxfattribs=disp_attr,
             ).set_placement((round(bx0 + 12.0, 2), round(by0 + box_h - row_h * 1.8, 2)))
@@ -319,9 +298,11 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
 
             _emit_section_profile_dxf(
                 msp, sec_g, _sp,
-                wall_attr=disp_line_attr,
-                gizli_attr={"layer": "DISPLAY", "color": 8, "linetype": "CONTINUOUS"},
-                center_attr={"layer": "DISPLAY", "color": 30, "linetype": "CONTINUOUS"},
+                wall_attr=lyrs["kesit"],
+                gizli_attr=lyrs["gizli"],
+                center_attr=lyrs["eksen"],
+                tarama_attr=lyrs["tarama"],
+                thickness=sec["t"],
             )
 
             # Kol boyları — seçili dış/iç yüzey köşelerinden 1:1 CAD ölçü çizgisi

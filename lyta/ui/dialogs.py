@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from lyta import APP_NAME, APP_SHORT
+from lyta.i18n import t
 from lyta.ui.theme import C, app_icon
 from lyta.ui.widgets import card
 
@@ -36,10 +37,11 @@ class LytaDialog(QDialog):
         title: str,
         message: str,
         kind: str = "info",
-        yes_text: str = "Tamam",
+        yes_text: str | None = None,
         no_text: str | None = None,
     ):
         super().__init__(parent)
+        yes_text = yes_text or t("dlg.ok")
         self.setWindowTitle(APP_NAME)
         self.setWindowIcon(app_icon())
         self.setModal(True)

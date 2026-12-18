@@ -17,6 +17,7 @@ from PySide6.QtGui import (
 )
 
 from lyta import core
+from lyta.i18n import t
 
 
 def _font(px: int, bold: bool = False, family: str = "Segoe UI") -> QFont:
@@ -28,9 +29,9 @@ def _font(px: int, bold: bool = False, family: str = "Segoe UI") -> QFont:
 
 
 def draw_folded_section(
-    p: QPainter, rect: QRectF, sec: dict, *, compact: bool = False
+    p: QPainter, rect: QRectF, sec: dict, *, compact: bool = False, lang: str = "tr"
 ) -> None:
-    """Kıvrılmış (bükülmüş) 2B sac kesitini et kalınlığı, kol boyları, açı ve lazer üst yüz oku ile çizer."""
+    """Kıvrılmış 2B sac kesitini ISO 128 / ASME Y14.3 kurallarına uygun 45° tarama, sürekli duvarlar ve deliklerle çizer."""
     sec_g = sec.get("section")
     if not sec_g or rect.width() < 40 or rect.height() < 40:
         return
@@ -54,36 +55,64 @@ def draw_folded_section(
     def m(pt: tuple[float, float]) -> QPointF:
         return QPointF(ox + pt[0] * sc, oy - pt[1] * sc)
 
-    # Çift cidarlı kapalı sac kesit poligonu (merkez çizgisi kaldırıldı — dış/iç yüz ölçülendirilir)
+    # 1. Kesit profilinin içini beyaz tabanla temizle (kesilen delik içleri taranmadan beyaz kalacak)
     poly_pts = sec_g["thick_poly"]
+    outer_path = QPainterPath()
     if len(poly_pts) >= 3:
-        path = QPainterPath(m(poly_pts[0]))
+        outer_path.moveTo(m(poly_pts[0]))
         for pt in poly_pts[1:]:
-            path.lineTo(m(pt))
-        path.closeSubpath()
-        p.setBrush(QColor("#dbe6f7"))
-        p.setPen(QPen(QColor("#1e3a8a"), 1.6 if compact else 2.0))
-        p.drawPath(path)
+            outer_path.lineTo(m(pt))
+        outer_path.closeSubpath()
+        p.setBrush(QColor("#ffffff"))
+        p.setPen(Qt.NoPen)
+        p.drawPath(outer_path)
 
-    # Kesit duvarı içinden geçen delik/slotları göster (açık kesim veya kesikli gizli duvar + eksen)
+    # 2. Dolu çelik bölgeleri (kesilen delikler hariç): açık çelik dolgusu + keskin 45° tarama çizgileri
+    solid_quads = core.compute_section_solid_quads(sec_g)
+    solid_path = QPainterPath()
+    for quad in solid_quads:
+        if len(quad) >= 3:
+            qp = QPainterPath(m(quad[0]))
+            for pt in quad[1:]:
+                qp.lineTo(m(pt))
+            qp.closeSubpath()
+            solid_path.addPath(qp)
+
+    if not solid_path.isEmpty():
+        p.setBrush(QColor("#e2ebf7"))
+        p.setPen(Qt.NoPen)
+        p.drawPath(solid_path)
+
+        # Kırpılmış 45° çapraz tarama (300-DPI PDF ve ekranda net görünür)
+        p.save()
+        p.setClipPath(solid_path, Qt.IntersectClip)
+        br = solid_path.boundingRect().adjusted(-4.0, -4.0, 4.0, 4.0)
+        step = 5.5 if compact else 6.8
+        p.setPen(QPen(QColor("#5b7499"), 0.7 if compact else 0.85))
+        span_h = br.height()
+        x_cur = br.left() - span_h
+        while x_cur <= br.right() + span_h:
+            p.drawLine(QPointF(x_cur, br.bottom()), QPointF(x_cur + span_h, br.top()))
+            x_cur += step
+        p.restore()
+
+    # 3. Sacın sürekli dış ve iç kenar profili (ASLA koparılmaz — delik arkasında sac devam eder!)
+    if not outer_path.isEmpty():
+        p.setBrush(Qt.NoBrush)
+        p.setPen(QPen(QColor("#1e3a8a"), 1.8 if compact else 2.2))
+        p.drawPath(outer_path)
+
+    # 4. Delik duvarları (kesilenler dolu çizgi, gizliler kesikli) ve nokta-kesik eksen çizgisi
     for sh in sec_g.get("sec_holes") or []:
         p_lb, p_lt = m(sh["lo_bot"]), m(sh["lo_top"])
         p_hb, p_ht = m(sh["hi_bot"]), m(sh["hi_top"])
         if sh["is_cut"]:
-            hole_poly = QPainterPath(p_lb)
-            hole_poly.lineTo(p_lt)
-            hole_poly.lineTo(p_ht)
-            hole_poly.lineTo(p_hb)
-            hole_poly.closeSubpath()
-            p.setBrush(QColor("#ffffff"))
-            p.setPen(Qt.NoPen)
-            p.drawPath(hole_poly)
-            p.setPen(QPen(QColor("#1e3a8a"), 1.4 if compact else 1.8))
+            p.setPen(QPen(QColor("#1e3a8a"), 1.5 if compact else 1.9))
         else:
             p.setPen(QPen(QColor("#64748b"), 1.0 if compact else 1.2, Qt.DashLine))
         p.drawLine(p_lb, p_lt)
         p.drawLine(p_hb, p_ht)
-        p.setPen(QPen(QColor("#ea580c"), 0.9 if compact else 1.1, Qt.DashDotLine))
+        p.setPen(QPen(QColor("#ea580c"), 0.9 if compact else 1.15, Qt.DashDotLine))
         p.drawLine(m(sh["cl_bot"]), m(sh["cl_top"]))
 
     placed_rects: list[QRectF] = []
@@ -152,7 +181,8 @@ def draw_folded_section(
         arrow = "↑" if crn["dir_up"] else "↓"
         b_val = core.format_angle_val(crn["bend_angle"])
         i_val = core.format_angle_val(crn["inner_angle"])
-        lbl = f"{tag}{arrow} {b_val}°" if compact else f"{tag}{arrow} {b_val}° (İç {i_val}°)"
+        in_word = t("pdf.inner_short", lang)
+        lbl = f"{tag}{arrow} {b_val}°" if compact else f"{tag}{arrow} {b_val}° ({in_word} {i_val}°)"
 
         tw = fm_b.horizontalAdvance(lbl) + 9
         th = fm_b.height() + 4
@@ -161,7 +191,7 @@ def draw_folded_section(
         cy_b = cp.y() + sy_d * dist
         if compact and sy_d < -0.2:
             cx_b = cp.x() + (1.0 if cp.x() >= rect.center().x() else -1.0) * (tw / 2.0 + 6.0)
-            cy_b = min(cp.y() - th - 10.0, top_lbl_y - th - 4.0)
+            cy_b = min(cp.y() - th - 10.0, rect.top() + 18.0)
             bx = max(rect.left() + 4, min(cx_b - tw / 2.0, rect.right() - tw - 4))
             by = max(rect.top() + 2, cy_b)
         else:
@@ -189,11 +219,15 @@ def draw_folded_section(
     # Dış envanter / kalınlık notu (alt şerit)
     p.setFont(_font(9 if compact else 11))
     p.setPen(QColor("#475569"))
-    mode_txt = "İç yüzey" if sec.get("dim_mode") == "INNER" else "Dış yüzey"
-    foot_txt = (
-        f"Sac t = {core.fmt_thk(sec['t'])} mm  ·  "
-        f"{'' if compact else mode_txt + ' ölçüleri  ·  '}"
-        f"Dış zarf ~ {core.fmt_mm(sec_g['env_w'])} × {core.fmt_mm(sec_g['env_h'])} mm"
+    mode_txt = t("pdf.sec_foot_inner", lang) if sec.get("dim_mode") == "INNER" else t("pdf.sec_foot_outer", lang)
+    mode_part = "" if compact else t("pdf.sec_mode_part", lang, mode=mode_txt)
+    foot_txt = t(
+        "pdf.sec_foot",
+        lang,
+        t=core.fmt_thk(sec["t"]),
+        mode_part=mode_part,
+        w=core.fmt_mm(sec_g["env_w"]),
+        h=core.fmt_mm(sec_g["env_h"]),
     )
     p.drawText(QRectF(rect.left() + 4, rect.bottom() - 18, rect.width() - 8, 15), Qt.AlignCenter, foot_txt)
     p.restore()
@@ -273,8 +307,11 @@ def draw_bend_sheet_page(
     total_pages: int,
     project_name: str = "",
     dim_mode: str = "OUTER",
+    lang: str = "tr",
+    standard: str = "AUTO",
 ) -> None:
-    """Tek bir bükümlü parça için A4 Yatay Abkant Operatör Büküm Föyü sayfası çizer."""
+    """Tek bir bükümlü parça için A4/Letter Yatay Abkant Operatör Büküm Föyü sayfası çizer."""
+    spec = core.resolve_standard(standard, lang)
     sec = core.compute_bend_section_data(res, dim_mode=dim_mode)
     if not sec or not res.output_lines:
         return
@@ -307,21 +344,25 @@ def draw_bend_sheet_page(
 
     p.setFont(f_title)
     p.setPen(QColor("#ffffff"))
-    p.drawText(QRectF(xL + 16, yT + 8, 320, 24), Qt.AlignLeft | Qt.AlignVCenter, "Lyta · Abkant Büküm Föyü")
+    p.drawText(QRectF(xL + 16, yT + 8, 360, 24), Qt.AlignLeft | Qt.AlignVCenter, t("pdf.doc_title", lang))
     p.setFont(f_sub)
     p.setPen(QColor("#cbd5e1"))
-    sub_txt = f"Proje: {project_name or '—'}   |   Tarih: {datetime.now():%d.%m.%Y}   |   Sayfa {page_no} / {total_pages}"
-    p.drawText(QRectF(xL + 16, yT + 34, 420, 20), Qt.AlignLeft | Qt.AlignVCenter, sub_txt)
+    sub_txt = (
+        f"{t('pdf.project', lang)}: {project_name or '—'}   |   "
+        f"{t('pdf.date', lang)}: {datetime.now().strftime(spec.date_fmt)}   |   "
+        f"{t('pdf.page', lang)} {page_no} / {total_pages}   |   {spec.short_label}"
+    )
+    p.drawText(QRectF(xL + 16, yT + 34, 480, 20), Qt.AlignLeft | Qt.AlignVCenter, sub_txt)
 
     # Üst şerit sağdaki parça künyesi kartları
     poz_txt = res.piece or os.path.splitext(res.filename)[0]
     mat_txt = res.material_new or res.material_old
     meta_items = [
-        ("POZ NO", poz_txt, 140),
-        ("ADET", res.qty or "1", 72),
-        ("KALINLIK", f"{core.fmt_thk(sec['t'])} mm", 85),
-        ("MALZEME", mat_txt, 105),
-        ("AÇINIM (mm)", f"{core.fmt_mm(sec['plate_w'])} × {core.fmt_mm(sec['plate_h'])}", 145),
+        (t("pdf.meta_pos", lang), poz_txt, 140),
+        (t("pdf.meta_qty", lang), res.qty or "1", 72),
+        (t("pdf.meta_thk", lang), f"{core.fmt_thk(sec['t'])} mm", 85),
+        (t("pdf.meta_mat", lang), mat_txt, 105),
+        (t("pdf.meta_flat", lang), f"{core.fmt_mm(sec['plate_w'])} × {core.fmt_mm(sec['plate_h'])}", 145),
     ]
     rx_cur = xL + W - 14
     for lbl, val, cw in reversed(meta_items):
@@ -365,7 +406,7 @@ def draw_bend_sheet_page(
         return QRectF(r.left() + 8, hdr_band.bottom() + 6, r.width() - 16, r.bottom() - hdr_band.bottom() - 12)
 
     # --- SOL KART: 1. Açınım ve Dayama Ölçüleri ---
-    flat_area = _draw_card_frame(left_card, "1. AÇINIM VE ABKANT DAYAMA ÖLÇÜLERİ")
+    flat_area = _draw_card_frame(left_card, t("pdf.card_flat", lang))
     x0, x1 = sec["plate_x0"], sec["plate_x1"]
     y0, y1 = sec["plate_y0"], sec["plate_y1"]
     pw, ph = sec["plate_w"], sec["plate_h"]
@@ -491,27 +532,27 @@ def draw_bend_sheet_page(
     if rot90:
         p.setFont(_font(10))
         p.setPen(QColor("#64748b"))
-        p.drawText(QRectF(flat_area.left(), flat_area.top(), flat_area.width() - 4, 15), Qt.AlignRight | Qt.AlignVCenter, "↻ 90° yatay yerleşim")
+        p.drawText(QRectF(flat_area.left(), flat_area.top(), flat_area.width() - 4, 15), Qt.AlignRight | Qt.AlignVCenter, t("pdf.rot90", lang))
 
     # --- SAĞ ÜST KART: 2. Kesit A-A (Kıvrılmış Hali) ---
     sec_title = (
-        "2. KESİT A-A — KIVRILMIŞ GÖRÜNÜM (İÇ YÜZEY ÖLÇÜLERİ)"
+        t("pdf.card_sec_inner", lang)
         if sec.get("dim_mode") == "INNER"
-        else "2. KESİT A-A — KIVRILMIŞ GÖRÜNÜM (DIŞ YÜZEY ÖLÇÜLERİ)"
+        else t("pdf.card_sec_outer", lang)
     )
     sec_area = _draw_card_frame(right_top, sec_title)
-    draw_folded_section(p, sec_area, sec, compact=False)
+    draw_folded_section(p, sec_area, sec, compact=False, lang=lang)
 
     # --- SAĞ ALT KART: 3. Abkant Operatör Büküm Tablosu ---
-    tab_area = _draw_card_frame(right_bot, "3. ABKANT OPERATÖR BÜKÜM TABLOSU")
+    tab_area = _draw_card_frame(right_bot, t("pdf.card_table", lang))
     col_specs = [
-        ("No", 0.08),
-        ("Sol/Alt (mm)", 0.19),
-        ("Sağ/Üst (mm)", 0.19),
-        ("Yön", 0.14),
-        ("Bükme Açısı", 0.14),
-        ("Abkant İç Açı", 0.14),
-        ("Boy (mm)", 0.12),
+        (t("pdf.col_no", lang), 0.08),
+        (t("pdf.col_left", lang), 0.19),
+        (t("pdf.col_right", lang), 0.19),
+        (t("pdf.col_dir", lang), 0.14),
+        (t("pdf.col_angle", lang), 0.14),
+        (t("pdf.col_inner", lang), 0.14),
+        (t("pdf.col_len", lang), 0.12),
     ]
     tw_tot = tab_area.width()
     rh = 24.0
@@ -541,9 +582,10 @@ def draw_bend_sheet_page(
         s_str = core.fmt_mm(row["from_start"])
         e_str = core.fmt_mm(row["from_end"])
         if row["alt_from_start"] is not None:
-            s_str = f"Üst: {core.fmt_mm(row['from_start'])}\nAlt: {core.fmt_mm(row['alt_from_start'])}"
-            e_str = f"Üst: {core.fmt_mm(row['from_end'])}\nAlt: {core.fmt_mm(row['alt_from_end'])}"
-        dir_str = "↑ YUKARI" if row["dir_up"] else "↓ AŞAĞI"
+            top_w, bot_w = t("pdf.top_lbl", lang), t("pdf.bot_lbl", lang)
+            s_str = f"{top_w}: {core.fmt_mm(row['from_start'])}\n{bot_w}: {core.fmt_mm(row['alt_from_start'])}"
+            e_str = f"{top_w}: {core.fmt_mm(row['from_end'])}\n{bot_w}: {core.fmt_mm(row['alt_from_end'])}"
+        dir_str = t("pdf.dir_up", lang) if row["dir_up"] else t("pdf.dir_down", lang)
         vals_r = [
             f"B{row['index']}",
             s_str,
@@ -574,9 +616,9 @@ def draw_bend_sheet_page(
     if note_y + 20 < tab_area.bottom():
         warns_pdf: list[str] = []
         if sec.get("is_tapered"):
-            warns_pdf.append("Dikkat: Konik/açılı parça — üst ve alt kenar dayama mesafeleri farklıdır!")
+            warns_pdf.append(t("pdf.warn_tapered", lang))
         if sec.get("bd_zero"):
-            warns_pdf.append("Dikkat: Büküm uzama düşümü kapalı (BD = 0 mm — kesim tam dış kol toplamıdır)!")
+            warns_pdf.append(t("pdf.warn_bd_zero", lang))
         for w_msg in warns_pdf:
             warn_r = QRectF(tx0, note_y, tw_tot, 22.0)
             p.fillRect(warn_r, QColor("#fef3c7"))
@@ -588,10 +630,7 @@ def draw_bend_sheet_page(
             note_y += 25.0
         p.setFont(_font(10))
         p.setPen(QColor("#475569"))
-        op_note = (
-            "• Büküm yönleri açınım görünümüne göre verilmiştir:  ↑ YUKARI   |   ↓ AŞAĞI.\n"
-            "• Abkant İç Açısı = 180° − Bükme Açısı  (Örn. 79.5° kıvırma için abkant iç açısı 100.5°). Ölçüler: mm."
-        )
+        op_note = t("pdf.op_note", lang)
         p.drawText(
             QRectF(tx0, note_y, tw_tot, max(24.0, tab_area.bottom() - note_y)),
             Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap,
@@ -606,23 +645,27 @@ def export_bend_pdf(
     pdf_path: str,
     project_name: str = "",
     dim_mode: str = "OUTER",
+    lang: str = "tr",
+    standard: str = "AUTO",
 ) -> str:
-    """Tüm bükümlü parçaları tek bir A4 Yatay Abkant Büküm Föyü PDF dosyasında toplar."""
+    """Tüm bükümlü parçaları tek bir A4 / US Letter Yatay Abkant Büküm Föyü PDF dosyasında toplar."""
+    spec = core.resolve_standard(standard, lang)
     valid = [r for r in bent_results if core.compute_bend_section_data(r, dim_mode=dim_mode) is not None]
     if not valid:
         raise ValueError("PDF için bükümlü parça bulunamadı")
     os.makedirs(os.path.dirname(os.path.abspath(pdf_path)), exist_ok=True)
 
+    page_size = QPageSize(QPageSize.Letter) if spec.paper_size == "LETTER" else QPageSize(QPageSize.A4)
     writer = QPdfWriter(pdf_path)
     writer.setResolution(300)
     layout = QPageLayout(
-        QPageSize(QPageSize.A4),
+        page_size,
         QPageLayout.Landscape,
         QMarginsF(8, 8, 8, 8),
         QPageLayout.Millimeter,
     )
     writer.setPageLayout(layout)
-    writer.setTitle("Lyta · Abkant Büküm Föyü")
+    writer.setTitle(t("pdf.doc_title", lang))
     writer.setCreator("Lyta Nest Converter")
 
     painter = QPainter(writer)
@@ -640,7 +683,10 @@ def export_bend_pdf(
             dy_c = (paint_rect.height() - logical_h * scale) / 2.0
             painter.translate(dx_c, dy_c)
             painter.scale(scale, scale)
-            draw_bend_sheet_page(painter, QRectF(0, 0, logical_w, logical_h), res, idx, total, project_name, dim_mode=dim_mode)
+            draw_bend_sheet_page(
+                painter, QRectF(0, 0, logical_w, logical_h), res, idx, total,
+                project_name, dim_mode=dim_mode, lang=lang, standard=spec.code,
+            )
             painter.restore()
     finally:
         painter.end()
@@ -648,7 +694,12 @@ def export_bend_pdf(
 
 
 def render_page_to_png(
-    res: core.PartResult, png_path: str, project_name: str = "", dim_mode: str = "OUTER"
+    res: core.PartResult,
+    png_path: str,
+    project_name: str = "",
+    dim_mode: str = "OUTER",
+    lang: str = "tr",
+    standard: str = "AUTO",
 ) -> str:
     """Test ve önizleme amaçlı tek sayfa Abkant Büküm Föyünü yüksek çözünürlüklü PNG'ye çizer."""
     img = QImage(1680, 1185, QImage.Format_ARGB32)
@@ -656,7 +707,10 @@ def render_page_to_png(
     p = QPainter(img)
     try:
         p.scale(1.5, 1.5)
-        draw_bend_sheet_page(p, QRectF(0, 0, 1120, 790), res, 1, 1, project_name, dim_mode=dim_mode)
+        draw_bend_sheet_page(
+            p, QRectF(0, 0, 1120, 790), res, 1, 1,
+            project_name, dim_mode=dim_mode, lang=lang, standard=standard,
+        )
     finally:
         p.end()
     os.makedirs(os.path.dirname(os.path.abspath(png_path)), exist_ok=True)

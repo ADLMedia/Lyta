@@ -2,6 +2,26 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.2.0] - 2026-12-18
+
+### Teknik Resim Standartları ve Kesit İyileştirmeleri
+- **ISO 128-40 / DIN ISO 128-50 / ASME Y14.3 Uyumlu Kesit A-A (DXF, PDF ve Önizleme):**
+  - Kesilen deliklerde sacın dış ve iç kenar çizgileri artık yarık gibi koparılmaz; delik arkasında sac kesintisiz devam ettiği için sürekli kapalı profil (`KESIT`, `lineweight=0.35 mm`) korunur.
+  - Dolu çelik kesit bölgeleri **45° tarama** ile doldurulur: DXF'te `TARAMA` katmanında gerçek `ANSI31` `HATCH`, PDF ve program içi önizlemede 300-DPI keskin 45° çapraz tarama; kesilen delik içleri taranmadan boş bırakılır.
+  - Kesilen delik yan duvarları dolu görünür çizgi (`KESIT`), gizli delikler `GIZLI` (`DASHED`), delik eksenleri `EKSEN` (`CENTER`) çizgi tipiyle çizilir.
+- **İzdüşüm ve Kağıt Standartları (`ISO/DIN` ve `ASME/ANSI`):**
+  - `ISO 128 / DIN` (TR & DE varsayılanı): **1. Açı (Avrupa)** görünüş yerleşimi (Ön Görünüş üstte, Üst Görünüş altta, Kesit A-A sağda), ISO 1. Açı sembolü ve **A4** yatay PDF.
+  - `ASME Y14.3 / ANSI` (EN varsayılanı): **3. Açı (Amerikan)** görünüş yerleşimi (Top View üstte, Front View altta, Section A-A sağda), ASME 3. Açı sembolü ve **US Letter** yatay PDF.
+
+### Çoklu Dil (TR / EN / DE) ve Imperial Altyapısı
+- **3 Tam Dil Desteği (`lyta/i18n/`):** Türkçe (`tr`), English (`en`) ve Deutsch (`de`) dillerinde arayüz, DXF, PDF ve diyalog çevirileri eklendi; üst çubuktan yeniden başlatma gerekmeden anlık dil değiştirilebilir.
+- **Ölçü Birimi Altyapısı (`lyta/core/units.py`):** 3. aşama Imperial (`inch` / kesirli inç) desteği için birim dönüştürme ve ayar altyapısı (`unit_system`) eklendi.
+- **Genişletilmiş Malzeme Eşleme:** DIN/EN yanında ASTM/AISI kaliteleri (`304L`, `316L`, `1.4571`, `EDELSTAHL`, `A240`, `5052`, `ALMG`) tanınır.
+
+### Arayüz İyileştirmeleri
+- **4 Kategorili Ayarlar Alt Sekmeleri:** Uzun kaydırmalı tek ayar sayfası yerine temiz **Genel · Büküm · DXF / Çıktı · Markalama** alt sekmeleri ve tek net **Büküm Modu** seçicisi.
+- **Tek Filtre Şeridi ve Geniş Önizleme:** Tekrar eden ikinci tablo filtre çubuğu kaldırıldı; Parça sekmesindeki özel ayarlar kartı kompakt düzene alınarak önizleme alanı büyütüldü; üst çubuğa anlık Dil seçici ve aktif Standart rozeti (`ISO/DIN` / `ASME`) eklendi.
+
 ## [1.1.0] - 2026-12-18
 
 ### Mimari ve Yeniden Adlandırma

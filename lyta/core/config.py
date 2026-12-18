@@ -87,7 +87,10 @@ class Settings:
     dxf_include_display: bool = True
     export_bend_pdf: bool = True
     section_dim_mode: str = "OUTER"    # OUTER (Dış yüzey) | INNER (İç yüzey)
-    settings_version: int = 110
+    language: str = "tr"               # tr | en | de
+    drawing_standard: str = "AUTO"     # AUTO | ISO_DIN | ASME
+    unit_system: str = "MM"            # MM | INCH (3. aşama Imperial hazır)
+    settings_version: int = 120
     separate_output: bool = True
     output_dir: str = ""               # boşsa: <kaynak>\Lyta_DXF / Lyta_NC1 / Lyta_Cikti
     backup: bool = True

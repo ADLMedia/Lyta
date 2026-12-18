@@ -20,7 +20,9 @@ from PySide6.QtWidgets import (
 )
 
 from lyta import core
+from lyta.engine import preview_geometry
 from lyta.exporters import pdf_bend_sheet
+from lyta.i18n import t
 from lyta.ui.theme import C
 
 class PartPreview(QWidget):
@@ -28,19 +30,28 @@ class PartPreview(QWidget):
         super().__init__()
         self.geo: dict | None = None
         self.sec: dict | None = None
+        self.lang: str = "tr"
         self.vector_preview = True
-        self.message = "Önizleme için listeden bir parça seçin"
-        self.setMinimumHeight(174)
+        self.message = t("pv.empty", self.lang)
+        self.setMinimumHeight(210)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-    def set_part(self, res: core.PartResult | None, vector_preview: bool = True, dim_mode: str = "OUTER"):
+    def set_part(
+        self,
+        res: core.PartResult | None,
+        vector_preview: bool = True,
+        dim_mode: str = "OUTER",
+        lang: str | None = None,
+    ):
+        if lang is not None:
+            self.lang = lang
         self.vector_preview = vector_preview
-        self.geo = core.preview_geometry(res) if res else None
+        self.geo = preview_geometry(res) if res else None
         self.sec = core.compute_bend_section_data(res, dim_mode=dim_mode) if (res and res.kind == core.KIND_BENT) else None
         if res is None:
-            self.message = "Önizleme için listeden bir parça seçin"
+            self.message = t("pv.empty", self.lang)
         elif self.geo is None:
-            self.message = "Bu parça için önizleme yok\n" + (res.note or "")
+            self.message = res.note or t("pv.empty", self.lang)
         self.update()
 
     def paintEvent(self, _):
@@ -69,9 +80,11 @@ class PartPreview(QWidget):
             p.drawLine(flat_w, 0, flat_w, self.height())
             p.setFont(QFont("Segoe UI", 8, QFont.DemiBold))
             p.setPen(QColor(C["header"]))
-            sec_title = "Kıvrılmış kesit (İç yüzey)" if self.sec.get("dim_mode") == "INNER" else "Kıvrılmış kesit (Dış yüzey)"
+            sec_title = (
+                f"{t('dxf.section_aa', self.lang)} ({t('dxf.inner_dim', self.lang) if self.sec.get('dim_mode') == 'INNER' else t('dxf.outer_dim', self.lang)})"
+            )
             p.drawText(QRectF(flat_w + 6, 4, sec_box.width() - 12, 16), Qt.AlignCenter, sec_title)
-            pdf_bend_sheet.draw_folded_section(p, sec_box.adjusted(2, 18, -2, -2), self.sec, compact=True)
+            pdf_bend_sheet.draw_folded_section(p, sec_box.adjusted(2, 18, -2, -2), self.sec, compact=True, lang=self.lang)
 
         p.save()
         p.setClipRect(QRectF(0, 0, flat_w, flat_h))
@@ -328,12 +341,18 @@ class StatChip(QFrame):
         dot.setStyleSheet(f"background: {color}; border-radius: 5px;")
         self.value = QLabel("0")
         self.value.setStyleSheet("font-weight: 700; font-size: 11pt;")
-        txt = QLabel(label)
-        txt.setStyleSheet(f"color: {C['muted']};")
-        txt.setMinimumWidth(txt.fontMetrics().horizontalAdvance(label) + 10)
+        self.lbl_widget = QLabel(label)
+        self.lbl_widget.setStyleSheet(f"color: {C['muted']};")
+        self.lbl_widget.setMinimumWidth(self.lbl_widget.fontMetrics().horizontalAdvance(label) + 10)
         lay.addWidget(dot)
         lay.addWidget(self.value)
-        lay.addWidget(txt)
+        lay.addWidget(self.lbl_widget)
+
+    def set_label(self, label: str):
+        self.lbl_widget.setText(label)
+        self.lbl_widget.setMinimumWidth(self.lbl_widget.fontMetrics().horizontalAdvance(label) + 10)
+        if self._on_click is not None:
+            self.setToolTip(label)
 
     def _apply_style(self):
         bg = "#eef4ff" if self._active else "#ffffff"

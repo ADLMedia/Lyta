@@ -4,6 +4,10 @@ Tekla Structures DSTV (`.nc1`) sac ve bükümlü plaka dosyalarını **CNC lazer
 
 ## Özellikler
 
+- **Çoklu Dil ve Teknik Resim Standartları (`TR` / `EN` / `DE`):**
+  - **Türkçe, English ve Deutsch** arayüz + DXF + PDF desteği (üst çubuktan anlık geçiş).
+  - **`ISO 128 / DIN` (1. Açı · A4 PDF)** ve **`ASME Y14.3 / ANSI` (3. Açı · US Letter PDF)** teknik resim standartları, standart izdüşüm sembolleri ve 45° `ANSI31` taramalı `KESİT A-A` (sürekli duvarlar + taranmamış delik boşlukları + `CENTER` eksenleri + `DASHED` gizli çizgiler).
+  - **Imperial Hazır Birim Altyapısı (`lyta/core/units.py`):** Metrik (`mm`) aktif, 3. aşama Imperial (`inç`) mimarisi hazır.
 - **Tek Dosya Portable Kullanım (`Lyta.exe`):** Windows 10/11 (64-bit) üzerinde kurulum veya Python gerektirmeden doğrudan çalışır. `Lyta.exe` yanına `settings.json` koyulduğunda ayarları USB/taşınabilir klasörden, aksi halde `%APPDATA%\Lyta\settings.json` üzerinden saklar.
 - **Düz Sac ve Bükümlü Plaka Desteği:**
   - `PL` / `BL` (isteğe bağlı `FL`) düz sacları otomatik tanır, profil adını `PL` yapar, malzeme eşler (`MS` / `SS` / `AL`).
@@ -64,11 +68,13 @@ print(f"Tamamlandı: {report.ok} parça, özet DXF: {report.overview_path}")
 | `OLCU` | 3 (Yeşil) | 1:1 dış en/boy ve kesit kol ölçülendirmeleri |
 | `ETIKET` | 4 (Camgöbeği) | Parça başlıkları (`POZ`, `ADET`, kalınlık) ve büküm açıları |
 | `CERCEVE` | 5 (Mavi) | Kategori dış çerçeveleri (`border`) |
-| `KESIT` | 6 (Magenta) | 1:1 kıvrılmış yandan kesit ve 3 görünüş konturları |
+| `KESIT` | 6 (Magenta) | 1:1 kıvrılmış yandan kesit (sürekli duvar) ve 3 görünüş konturları |
+| `TARAMA` | 8 (Gri) | 45° `ANSI31` dolu çelik kesit taraması (delik içleri hariç) |
 | `BASLIK` | 7 (Beyaz) | Proje ve kategori başlıkları |
 | `PARCA_CERCEVE` | 8 (Gri) | Parça hücre çerçeveleri ve ayırıcı çizgiler |
-| `GIZLI` | 9 (Açık Gri) | Görünüş içi gizli delik ve kenar çizgileri |
-| `KESIT_ISARET` | 30 (Turuncu) | `A - A` kesit kesme çizgisi, okları ve harfleri |
+| `GIZLI` | 9 (Açık Gri) | `DASHED` gizli delik ve kenar çizgileri |
+| `EKSEN` | 30 (Turuncu) | `CENTER` delik ve slot eksen çizgileri |
+| `KESIT_ISARET` | 30 (Turuncu) | `PHANTOM` `A - A` kesit kesme düzlemi, okları ve harfleri |
 
 ## İndirme ve Kullanım (Portable)
 

@@ -301,5 +301,115 @@ class EnginePipelineTests(unittest.TestCase):
             self.assertGreater(os.path.getsize(report.pdf_path), 1000)
 
 
+class StandardsI18nAndHatchTests(unittest.TestCase):
+    def test_i18n_catalog_parity(self) -> None:
+        """TR, EN ve DE dil katalogları birebir aynı anahtar ve format yer tutucularına sahip olmalı."""
+        import re as _re
+        from lyta.i18n import CATALOGS
+
+        ref_keys = set(CATALOGS["tr"].keys())
+        ph_re = _re.compile(r"\{([a-zA-Z0-9_]+)\}")
+        for lang in ("en", "de"):
+            keys = set(CATALOGS[lang].keys())
+            self.assertEqual(keys, ref_keys, f"{lang} kataloğunda eksik/fazla anahtar var")
+            for k in ref_keys:
+                self.assertEqual(
+                    set(ph_re.findall(CATALOGS[lang][k])),
+                    set(ph_re.findall(CATALOGS["tr"][k])),
+                    f"{lang}.{k} format placeholder uyumsuz",
+                )
+
+    def test_standards_and_units(self) -> None:
+        from lyta.core.standards import PROJ_FIRST_ANGLE, PROJ_THIRD_ANGLE, resolve_standard
+        from lyta.core.units import UNIT_INCH, UNIT_MM, fmt_inch_fraction, fmt_length, to_display
+
+        self.assertEqual(resolve_standard("AUTO", "tr").projection, PROJ_FIRST_ANGLE)
+        self.assertEqual(resolve_standard("AUTO", "de").projection, PROJ_FIRST_ANGLE)
+        self.assertEqual(resolve_standard("AUTO", "en").projection, PROJ_THIRD_ANGLE)
+        self.assertEqual(resolve_standard("AUTO", "tr").paper_size, "A4")
+        self.assertEqual(resolve_standard("AUTO", "en").paper_size, "LETTER")
+        self.assertAlmostEqual(to_display(25.4, UNIT_INCH), 1.0, places=5)
+        self.assertEqual(fmt_length(100.0, UNIT_MM), "100")
+        self.assertEqual(fmt_inch_fraction(25.4), '1"')
+        self.assertEqual(fmt_inch_fraction(12.7), '1/2"')
+
+    def test_section_hatch_continuous_walls_and_multilang(self) -> None:
+        """Kesit A-A içinde 45° ANSI31 tarama, sürekli kapalı profil, EKSEN/GIZLI katmanları ve TR/EN/DE çıktıları."""
+        import re as _re
+
+        with tempfile.TemporaryDirectory() as td:
+            src_dir = pathlib.Path(td) / "DSTV"
+            src_dir.mkdir()
+            (src_dir / "BPLK_1.nc1").write_text(L_BENT_PLATE_NC1, encoding="utf-8")
+
+            for lang, expected_view, expected_sec in (
+                ("tr", "ÜST GÖRÜNÜŞ", "KESİT A-A"),
+                ("en", "TOP VIEW", "SECTION A-A"),
+                ("de", "DRAUFSICHT", "SCHNITT A-A"),
+            ):
+                out_dir = pathlib.Path(td) / f"Out_{lang}"
+                s = Settings(
+                    output_format="DXF",
+                    bend_section_only=True,
+                    dxf_export_overview=False,
+                    export_bend_pdf=False,
+                    language=lang,
+                    drawing_standard="AUTO",
+                )
+                eng = LytaEngine(s)
+                parts = eng.analyze_directory(str(src_dir))
+                rep = eng.convert(parts, source_dir=str(src_dir), output_dir=str(out_dir))
+                self.assertEqual(rep.ok, 1)
+                dxf_path = next(out_dir.glob("*.dxf"))
+                doc = ezdxf.readfile(str(dxf_path))
+                msp = doc.modelspace()
+
+                # 1. TARAMA katmanında ANSI31 45° HATCH var ve kesilen delikler hariç birden fazla dolu alt-dörtgen var
+                hatches = [e for e in msp.query("HATCH") if e.dxf.layer == "TARAMA"]
+                self.assertGreaterEqual(len(hatches), 1)
+                self.assertEqual(hatches[0].dxf.pattern_name, "ANSI31")
+                self.assertGreaterEqual(len(hatches[0].paths), 3)
+
+                # 2. KESIT katmanında kapalı sürekli LWPOLYLINE profili var (yarık gibi kopuk değil)
+                closed_kesit = [e for e in msp.query("LWPOLYLINE") if e.dxf.layer == "KESIT" and e.closed]
+                self.assertGreaterEqual(len(closed_kesit), 3)
+
+                # 3. EKSEN ve GIZLI katmanları doğru çizgi tipleriyle tanımlı
+                self.assertEqual(doc.layers.get("EKSEN").dxf.linetype, "CENTER")
+                self.assertEqual(doc.layers.get("GIZLI").dxf.linetype, "DASHED")
+
+                # 4. Aktif dilde teknik resim başlıkları
+                raw_t = " | ".join(e.dxf.text for e in msp.query("TEXT"))
+                dec_t = _re.sub(r"\\U\+([0-9A-Fa-f]{4})", lambda m: chr(int(m.group(1), 16)), raw_t)
+                self.assertIn(expected_view, dec_t)
+                self.assertIn(expected_sec, dec_t)
+
+    def test_ui_live_language_switch(self) -> None:
+        """MainWindow canlı dil değişimi (TR -> EN -> DE -> TR) hatasız çalışmalı."""
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        from lyta.ui import MainWindow
+
+        app = QApplication.instance() or QApplication([])
+        self.assertIsNotNone(app)
+        with tempfile.TemporaryDirectory() as tmp_app:
+            orig = os.environ.get("APPDATA")
+            os.environ["APPDATA"] = tmp_app
+            try:
+                w = MainWindow()
+                w._switch_language("en")
+                self.assertEqual(w.tabs.tabText(1), "Settings")
+                self.assertIn("ASME", w.lbl_std_badge.text())
+                w._switch_language("de")
+                self.assertEqual(w.tabs.tabText(1), "Einstellungen")
+                self.assertIn("ISO/DIN", w.lbl_std_badge.text())
+                w._switch_language("tr")
+                self.assertEqual(w.tabs.tabText(1), "Ayarlar")
+                w.close()
+            finally:
+                if orig is not None:
+                    os.environ["APPDATA"] = orig
+
+
 if __name__ == "__main__":
     unittest.main()

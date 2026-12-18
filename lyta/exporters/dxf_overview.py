@@ -14,6 +14,7 @@ from lyta.core.config import Settings
 from lyta.core.marking import build_vector_text_strokes, sanitize_dxf_text
 from lyta.core.models import BendLine, KIND_BENT, KIND_PLATE, PartResult
 from lyta.core.section import compute_bend_section_data, compute_bent_3views_data
+from lyta.core.standards import resolve_standard
 from lyta.core.utils import (
     _clean_dxf_tr_text,
     _natural_sort_key,
@@ -30,7 +31,9 @@ from lyta.exporters.dxf_common import (
     _slot_to_lwpoly,
     dxf_category_folder,
     extract_plate_dxf_geometry,
+    setup_dxf_layers,
 )
+from lyta.i18n import t
 
 def export_overview_dxf(
     results: list[PartResult],
@@ -43,45 +46,25 @@ def export_overview_dxf(
     if not active:
         raise ValueError("Özet DXF için geçerli parça bulunamadı")
 
-    doc = ezdxf.new("R2000")
-    doc.header["$INSUNITS"] = 4       # Milimetre
-    doc.header["$MEASUREMENT"] = 1    # Metrik
-    if "LYTA_ARIAL" not in doc.styles:
-        doc.styles.add("LYTA_ARIAL", font="arial.ttf")
+    lang = s.language
+    std = resolve_standard(s.drawing_standard, lang)
 
-    mark_layer = s.dxf_mark_layer if s.dxf_mark_layer in ("MARK", "SCRIBE", "2") else "MARK"
-    layers_spec = (
-        ("CUT", 1),            # Kırmızı: 1:1 kesim konturları ve delikler
-        (mark_layer, 2),       # Sarı: büküm çizgileri ve markalama yazısı
-        ("OLCU", 3),           # Yeşil: 1:1 dış en/boy ölçülendirmeleri
-        ("ETIKET", 4),         # Camgöbeği (Cyan): parça üst başlığı (Poz + Adet + Kalınlık) ve kesit açıları
-        ("CERCEVE", 5),        # Mavi: kategori dış çerçeveleri (border)
-        ("KESIT", 6),          # Magenta (Mor): bükümlü parçaların 1:1 kıvrılmış yandan kesiti ve 3 görünüş
-        ("BASLIK", 7),         # Beyaz/Siyah: kategori ve proje başlıkları
-        ("PARCA_CERCEVE", 8),  # Gri: parça hücre ayırıcı çerçeveleri
-        ("GIZLI", 9),          # Açık Gri: görünüş içi et kalınlığı / gizli kenar çizgileri
-        ("KESIT_ISARET", 30),  # Turuncu: A-A kesit kesme çizgisi ve okları
-    )
-    for lname, lcol in layers_spec:
-        if lname in doc.layers:
-            lyr = doc.layers.get(lname)
-            lyr.color = lcol
-            lyr.dxf.linetype = "CONTINUOUS"
-        else:
-            doc.layers.add(lname, color=lcol, linetype="CONTINUOUS")
-
+    doc = ezdxf.new("R2000", setup=True)
+    lyrs = setup_dxf_layers(doc, s.dxf_mark_layer)
     msp = doc.modelspace()
-    cut_attr = {"layer": "CUT", "color": 1, "linetype": "CONTINUOUS"}
-    mark_attr = {"layer": mark_layer, "color": 2, "linetype": "CONTINUOUS"}
-    olcu_attr = {"layer": "OLCU", "color": 3, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
-    etiket_attr = {"layer": "ETIKET", "color": 4, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
-    cerceve_attr = {"layer": "CERCEVE", "color": 5, "linetype": "CONTINUOUS"}
-    kesit_attr = {"layer": "KESIT", "color": 6, "linetype": "CONTINUOUS"}
-    baslik_attr = {"layer": "BASLIK", "color": 7, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
-    pcerceve_attr = {"layer": "PARCA_CERCEVE", "color": 8, "linetype": "CONTINUOUS"}
-    gizli_attr = {"layer": "GIZLI", "color": 9, "linetype": "CONTINUOUS"}
-    isaret_attr = {"layer": "KESIT_ISARET", "color": 30, "linetype": "CONTINUOUS"}
-    isaret_text_attr = {"layer": "KESIT_ISARET", "color": 30, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"}
+    cut_attr = lyrs["cut"]
+    mark_attr = lyrs["mark"]
+    olcu_attr = lyrs["olcu"]
+    etiket_attr = lyrs["etiket"]
+    cerceve_attr = lyrs["cerceve"]
+    kesit_attr = lyrs["kesit"]
+    baslik_attr = lyrs["baslik"]
+    pcerceve_attr = lyrs["pcerceve"]
+    tarama_attr = lyrs["tarama"]
+    gizli_attr = lyrs["gizli"]
+    eksen_attr = lyrs["eksen"]
+    isaret_attr = lyrs["isaret"]
+    isaret_text_attr = lyrs["isaret_text"]
 
     # Kategorilendirme (klasörleme ile birebir aynı: düz saclar kalınlığa göre, bükümlüler ayrı 'BUKUMLU')
     plate_groups: dict[float, list[PartResult]] = {}
@@ -96,14 +79,14 @@ def export_overview_dxf(
     categories: list[tuple[str, list[PartResult]]] = []
     for thk_val in sorted(plate_groups.keys()):
         grp = sorted(plate_groups[thk_val], key=lambda r: _natural_sort_key(r.piece or r.filename))
-        title = f"{fmt_thk(thk_val)} mm DÜZ SAC" if thk_val > 0 else "DİĞER DÜZ SAC"
+        title = f"{fmt_thk(thk_val)} mm {t('dxf.cat_flat', lang)}" if thk_val > 0 else t("dxf.cat_flat", lang)
         categories.append((title, grp))
     if bent_list:
         bent_sorted = sorted(
             bent_list,
             key=lambda r: (round(float(r.thickness or 0.0), 3), _natural_sort_key(r.piece or r.filename)),
         )
-        categories.append(("BÜKÜMLÜ PLAKALAR", bent_sorted))
+        categories.append((t("dxf.cat_bent", lang), bent_sorted))
 
     # Her kategori için hücreleri ve satır yerleşimini hesapla (1:1 ölçek!)
     built_cats: list[dict] = []
@@ -128,15 +111,15 @@ def export_overview_dxf(
             qty_i = max(1, parse_qty_int(r.qty, default=1))
             mat = _clean_dxf_tr_text(r.material_new or r.material_old or "MS") or "MS"
             thk_s = fmt_thk(r.thickness) if r.thickness else "?"
-            line1 = f"POZ: {poz}  |  ADET: {qty_i}"
+            line1 = f"{t('dxf.pos', lang)}: {poz}  |  {t('dxf.qty', lang)}: {qty_i}"
             if r.kind == KIND_BENT:
                 bends_r = (r.bend_info or {}).get("bends") or []
                 b_sum = ", ".join(
-                    f"{'YUK' if b.angle >= 0 else 'AŞG'} {format_angle_val(b.angle)}°"
+                    f"{t('dxf.bent_up', lang) if b.angle >= 0 else t('dxf.bent_down', lang)} {format_angle_val(b.angle)}°"
                     for b in bends_r
                 )
                 b_part = f"  |  {b_sum}" if b_sum else ""
-                line2 = f"BÜKÜMLÜ t={thk_s}mm  |  {mat}  |  {fmt_mm(pw)} × {fmt_mm(ph)} mm{b_part}"
+                line2 = f"{t('dxf.cat_bent', lang)} t={thk_s}mm  |  {mat}  |  {fmt_mm(pw)} × {fmt_mm(ph)} mm{b_part}"
             else:
                 line2 = f"t={thk_s}mm  |  {mat}  |  {fmt_mm(pw)} × {fmt_mm(ph)} mm"
 
@@ -153,9 +136,12 @@ def export_overview_dxf(
             sec_gap = 0.0
             sec_pad_bot = 0.0
             if r.kind == KIND_BENT and s.bend_section_only:
-                v3_data = compute_bent_3views_data(r, dim_mode=s.section_dim_mode)
+                v3_data = compute_bent_3views_data(r, dim_mode=s.section_dim_mode, projection=std.projection)
                 if v3_data:
-                    line2 = f"BÜKÜMLÜ SADECE KESİT (3 GÖRÜNÜŞ)  |  t={thk_s}mm  |  {mat}  |  Boy: {fmt_mm(v3_data['bend_len'])} mm"
+                    line2 = (
+                        f"{t('dxf.only_3views_tag', lang)}  |  t={thk_s}mm  |  {mat}  |  "
+                        f"{t('dxf.length', lang)}: {fmt_mm(v3_data['bend_len'])} mm"
+                    )
                     est_hdr_w = max(len(line1) * hdr_h * 0.72, len(line2) * sub_h * 0.66)
                     cell_w = max(v3_data["total_w"] + 40.0, est_hdr_w + 36.0)
                     cell_h = v3_data["total_h"] + 30.0 + hdr_band_h
@@ -275,16 +261,17 @@ def export_overview_dxf(
     # En üstte Genel Proje Özeti Başlığı (BASLIK katmanı)
     main_title_h = max(48.0, min(130.0, max_cat_w * 0.024))
     main_sub_h = main_title_h * 0.62
-    proj_s = _clean_dxf_tr_text(project_name) if project_name else "LYTA NEST"
-    date_s = datetime.now().strftime("%d.%m.%Y")
+    proj_s = _clean_dxf_tr_text(project_name) if project_name else "LYTA"
+    date_s = datetime.now().strftime(std.date_fmt)
     top_y = total_stack_h + max(100.0, main_title_h * 1.6)
     msp.add_text(
-        "TÜM KESİMLER ÖZETİ (1:1 ÖLÇEK)",
+        f"{t('dxf.overview_title', lang)}  [{std.short_label}]",
         height=round(main_title_h, 2),
         dxfattribs=baslik_attr,
     ).set_placement((0.0, round(top_y + main_sub_h * 1.8, 2)))
     msp.add_text(
-        f"PROJE: {proj_s}  |  TARİH: {date_s}  |  KATEGORİ: {len(built_cats)}  |  POZ: {total_poz}  |  TOPLAM ADET: {total_qty}",
+        f"{t('pdf.project', lang).upper()}: {proj_s}  |  {t('pdf.date', lang).upper()}: {date_s}  |  "
+        f"{t('dxf.pos', lang)}: {total_poz}  |  {t('dxf.qty', lang)}: {total_qty}",
         height=round(main_sub_h, 2),
         dxfattribs=baslik_attr,
     ).set_placement((0.0, round(top_y, 2)))
@@ -374,6 +361,9 @@ def export_overview_dxf(
                         gizli_attr=gizli_attr,
                         olcu_attr=olcu_attr,
                         etiket_attr=etiket_attr,
+                        tarama_attr=tarama_attr,
+                        eksen_attr=eksen_attr,
+                        lang=lang,
                     )
                     cx += cw + bc["cell_gap"]
                     continue
@@ -485,9 +475,9 @@ def export_overview_dxf(
                     def _sp_ov(pt: tuple[float, float]) -> tuple[float, float]:
                         return (round(sx_off + pt[0], 4), round(sy_off + pt[1], 4))
 
-                    dim_lbl = "İÇ ÖLÇÜ" if s.section_dim_mode == "INNER" else "DIŞ ÖLÇÜ"
+                    dim_lbl = t("dxf.inner_dim", lang) if s.section_dim_mode == "INNER" else t("dxf.outer_dim", lang)
                     t_sec = msp.add_text(
-                        f"KESİT A-A (1:1 - {dim_lbl})",
+                        f"{t('dxf.section_aa', lang)} (1:1 - {dim_lbl})",
                         height=round(sec_th * 0.92, 2),
                         dxfattribs=etiket_attr,
                     )
@@ -500,7 +490,9 @@ def export_overview_dxf(
                         msp, sec1, _sp_ov,
                         wall_attr=kesit_attr,
                         gizli_attr=gizli_attr,
-                        center_attr=isaret_attr,
+                        center_attr=eksen_attr,
+                        tarama_attr=tarama_attr,
+                        thickness=float(r.thickness or 8.0),
                     )
 
                     for sg in sec1["segments"]:
@@ -519,7 +511,8 @@ def export_overview_dxf(
                         cx_c, cy_c = _sp_ov(crn["pt"])
                         ox_c, oy_c = crn["out_dir"]
                         tag = f"B{crn['index']}:" if len(sec1["corners"]) > 1 else ""
-                        c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° (İÇ {format_angle_val(crn['inner_angle'])}°)"
+                        in_s = t("dxf.inner_angle_short", lang)
+                        c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° ({in_s} {format_angle_val(crn['inner_angle'])}°)"
                         msp.add_line(
                             (cx_c, cy_c),
                             (round(cx_c + ox_c * sec_th * 2.8, 3), round(cy_c + oy_c * sec_th * 2.8, 3)),
