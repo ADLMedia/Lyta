@@ -1,6 +1,6 @@
 # Üçüncü Parti Lisanslar (Third-Party Licenses)
 
-**Lyta Nest Converter** kaynak kodu [MIT Lisansı](LICENSE) altında yayınlanır.
+**Lyta Nest Converter** kaynak kodu [MIT Lisansı](../LICENSE) altında yayınlanır.
 Uygulama ve tek dosya taşınabilir (`Lyta.exe`) dağıtımı aşağıdaki açık kaynak kütüphaneleri kullanır:
 
 ## Doğrudan Çalışma Zamanı Bağımlılıkları

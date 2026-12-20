@@ -53,7 +53,7 @@ lyta = "lyta.ui:main"
 Homepage = "https://github.com/ADLMedia/Lyta"
 Repository = "https://github.com/ADLMedia/Lyta"
 Issues = "https://github.com/ADLMedia/Lyta/issues"
-Changelog = "https://github.com/ADLMedia/Lyta/blob/main/CHANGELOG.md"
+Changelog = "https://github.com/ADLMedia/Lyta/blob/main/docs/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["."]
