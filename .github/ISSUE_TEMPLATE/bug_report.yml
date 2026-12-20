@@ -1,0 +1,81 @@
+name: Hata Bildirimi (Bug Report)
+description: DSTV (.nc1) dönüştürme, büküm açınımı, kesit, DXF, PDF veya arayüz hatası bildirin.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Sorunu hızlıca yeniden üretebilmemiz için lütfen aşağıdaki bilgileri doldurun.
+        Mümkünse proje bilgilerini temizleyerek örnek `.nc1` dosyasını da ekleyin.
+
+  - type: input
+    id: version
+    attributes:
+      label: Lyta sürümü ve çalışma biçimi
+      description: Hangi sürümü ve nasıl çalıştırdığınızı yazın.
+      placeholder: "Örn. v1.2.0 — Portable Lyta.exe (veya Python 3.13 kaynak kod)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: bend_mode
+    attributes:
+      label: Büküm modu
+      description: Hata sırasında seçili olan büküm modunu seçin.
+      options:
+        - "Açınım al — uzama düşümlü (DIN 6935 / K-faktörü / n×t)"
+        - "Açınım al — düşümsüz (BD = 0 mm)"
+        - "Sadece 3 görünüş + Kesit A-A (açınım yok)"
+        - "L profilleri açma (kontrol gerekli)"
+        - "İlgili değil (düz sac / arayüz)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: output_format
+    attributes:
+      label: Çıktı formatı ve standardı
+      options:
+        - "DXF (ISO 128 / DIN · 1. Açı)"
+        - "DXF (ASME Y14.3 · 3. Açı)"
+        - "NC1 (DSTV)"
+        - "DXF + NC1"
+        - "Abkant Büküm Föyü (PDF)"
+        - "tum_kesimler.dxf (Özet DXF)"
+    validations:
+      required: true
+
+  - type: input
+    id: os_lang
+    attributes:
+      label: İşletim sistemi ve dil
+      placeholder: "Örn. Windows 11 64-bit, TR (veya EN / DE)"
+    validations:
+      required: false
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Sorun açıklaması ve beklenen davranış
+      description: Ne yaptınız, ne oldu ve ne olmasını bekliyordunuz?
+      placeholder: "Örn. Bükümlü KA plakada Kesit A-A kol ölçüsü dış yüzey yerine farklı çıkıyor..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: nc1_sample
+    attributes:
+      label: Örnek .nc1 dosyası (veya anonimleştirilmiş içeriği)
+      description: ".nc1 dosyasını doğrudan buraya sürükleyip bırakabilir veya proje adını temizleyip metnini yapıştırabilirsiniz."
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Ekran görüntüsü / İşlem kaydı (Log)
+      description: "Uygulamadaki 'İşlem kaydı' sekmesinden ilgili satırları veya ekran görüntüsünü ekleyin."
+    validations:
+      required: false

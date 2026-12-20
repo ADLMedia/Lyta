@@ -1,0 +1,27 @@
+name: Özellik İsteği (Feature Request)
+description: Yeni bir dönüştürme özelliği, standart veya arayüz iyileştirmesi önerin.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: İhtiyaç / Problem
+      description: Atölye veya mühendislik akışınızda hangi ihtiyacı çözmek istiyorsunuz?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Önerilen çözüm
+      description: Özelliğin nasıl çalışmasını istersiniz?
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Ek bağlam (örnek çizim / standart / ekran görüntüsü)
+    validations:
+      required: false
