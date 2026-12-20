@@ -1,6 +1,19 @@
 # Lyta Nest Converter
 
+[![CI](https://github.com/ADLMedia/Lyta/actions/workflows/ci.yml/badge.svg)](https://github.com/ADLMedia/Lyta/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ADLMedia/Lyta)](https://github.com/ADLMedia/Lyta/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
+
 Tekla Structures DSTV (`.nc1`) sac ve bükümlü plaka dosyalarını **CNC lazer / plazma kesim** ve **abkant (press-brake)** atölyeleri için **1:1 ölçekli DXF (R2000)**, **NC1** ve **A4 Abkant Büküm Föyü (PDF)** çıktılarına dönüştüren bağımsız masaüstü uygulaması ve Python dönüştürme motoru.
+
+## Ekran Görüntüleri ve Örnek Çıktılar
+
+> Arayüz ekran görüntüleri ve örnek A4 Abkant Büküm Föyü PDF görselleri [`docs/images/`](docs/images/) klasörüne eklenmek üzere hazırlanmıştır:
+>
+> | Ana Arayüz ve 2B Önizleme | A4 Abkant Büküm Föyü (PDF) |
+> | --- | --- |
+> | `docs/images/ui-main.png` *(eklenecek)* | `docs/images/pdf-bend-sheet.png` *(eklenecek)* |
 
 ## Özellikler
 
@@ -27,16 +40,21 @@ Tekla Structures DSTV (`.nc1`) sac ve bükümlü plaka dosyalarını **CNC lazer
 
 ## Mimari ve Klasör Yapısı
 
+Ayrıntılı katman ve modül tasarımı için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) belgesine bakın.
+
 ```text
 Lyta/
 ├── lyta/
-│   ├── core/          # Saf Python (stdlib) çekirdek: modeller, ayarlar, DSTV ayrıştırıcı, büküm, 3B kesit, markalama
+│   ├── core/          # Saf Python (stdlib) çekirdek: modeller, ayarlar, DSTV ayrıştırıcı, büküm, 3B kesit, standartlar, birimler
+│   ├── i18n/          # Saf Python (stdlib) çoklu dil katalogları (TR / EN / DE)
 │   ├── engine/        # Başsız (headless) dönüştürme motoru ve Python API (LytaEngine, ConversionReport)
-│   ├── exporters/     # Genişletilebilir çıktı üreticileri (DXF, Özet DXF, NC1, CSV, A4 PDF)
+│   ├── exporters/     # Genişletilebilir çıktı üreticileri (DXF, Özet DXF, NC1, CSV, A4/Letter PDF)
 │   └── ui/            # PySide6 masaüstü arayüzü (tema, önizleme, diyaloglar, ana pencere)
 ├── assets/            # Uygulama ikonu (app.ico)
+├── docs/              # Mimari dokümantasyon (ARCHITECTURE.md) ve görseller (images/)
 ├── tests/             # Otomatik regresyon testleri (unittest)
 ├── lyta_app.py        # Masaüstü uygulama başlatıcısı
+├── pyproject.toml     # Paketleme ve test yapılandırması
 └── build.ps1          # Tek dosya portable Lyta.exe derleme betiği
 ```
 
@@ -101,3 +119,14 @@ Tek dosya portable `Lyta.exe` derlemek için:
 ```powershell
 .\build.ps1
 ```
+
+## Katkıda Bulunma, Güvenlik ve Lisans
+
+- Katkı kuralları ve geliştirme akışı: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Güvenlik politikası ve özel bildirim: [SECURITY.md](SECURITY.md)
+- Lisans: [MIT License](LICENSE) · Üçüncü parti kütüphane lisansları (PySide6 LGPLv3, ezdxf MIT vb.): [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
+
+## ADLMedia Tekla Araçları
+
+- [**TeklaDowngrader**](https://github.com/ADLMedia/TeklaDowngrader) — Yeni sürüm Tekla Structures modellerini (2016–2026+) Tekla Structures 19.0 biçimine dönüştüren Windows masaüstü uygulaması.
+- [**FerroCore**](https://github.com/ADLMedia/FerroCore) — Tekla Structures (19.0–2026.0) için çelik metraj, stok düşümü ve 2D CAD Kesim Föyü PDF uygulaması.
