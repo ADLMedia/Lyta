@@ -1,3 +1,5 @@
+**English** | [Türkçe](docs/README.tr.md)
+
 # Lyta Nest Converter
 
 [![CI](https://github.com/ADLMedia/Lyta/actions/workflows/ci.yml/badge.svg)](https://github.com/ADLMedia/Lyta/actions/workflows/ci.yml)
@@ -5,62 +7,62 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 
-Tekla Structures DSTV (`.nc1`) sac ve bükümlü plaka dosyalarını **CNC lazer / plazma kesim** ve **abkant (press-brake)** atölyeleri için **1:1 ölçekli DXF (R2000)**, **NC1** ve **A4 Abkant Büküm Föyü (PDF)** çıktılarına dönüştüren bağımsız masaüstü uygulaması ve Python dönüştürme motoru.
+Standalone desktop application and headless Python engine that converts Tekla Structures DSTV (`.nc1`) flat and bent steel plates into **1:1 scale DXF (R2000)**, **NC1**, **CSV**, and **A4 / US Letter Press-Brake Bend Sheet PDF** outputs for CNC laser/plasma cutting and press-brake workshops.
 
-## Ekran Görüntüleri ve Örnek Çıktılar
+## Screenshots & Sample Outputs
 
-> Arayüz ekran görüntüleri ve örnek A4 Abkant Büküm Föyü PDF görselleri [`docs/images/`](docs/images/) klasörüne eklenmek üzere hazırlanmıştır:
->
-> | Ana Arayüz ve 2B Önizleme | A4 Abkant Büküm Föyü (PDF) |
-> | --- | --- |
-> | `docs/images/ui-main.png` *(eklenecek)* | `docs/images/pdf-bend-sheet.png` *(eklenecek)* |
+### Desktop Interface & Live 2D / Section Preview
+![Lyta Main Interface](docs/images/ui-main.png)
 
-## Özellikler
+### Press-Brake Bend Sheet (A4 / Letter PDF)
+![A4 Press-Brake Bend Sheet PDF](docs/images/pdf-bend-sheet.png)
 
-- **Çoklu Dil ve Teknik Resim Standartları (`TR` / `EN` / `DE`):**
-  - **Türkçe, English ve Deutsch** arayüz + DXF + PDF desteği (üst çubuktan anlık geçiş).
-  - **`ISO 128 / DIN` (1. Açı · A4 PDF)** ve **`ASME Y14.3 / ANSI` (3. Açı · US Letter PDF)** teknik resim standartları, standart izdüşüm sembolleri ve 45° `ANSI31` taramalı `KESİT A-A` (sürekli duvarlar + taranmamış delik boşlukları + `CENTER` eksenleri + `DASHED` gizli çizgiler).
-  - **Imperial Hazır Birim Altyapısı (`lyta/core/units.py`):** Metrik (`mm`) aktif, 3. aşama Imperial (`inç`) mimarisi hazır.
-- **Tek Dosya Portable Kullanım (`Lyta.exe`):** Windows 10/11 (64-bit) üzerinde kurulum veya Python gerektirmeden doğrudan çalışır. `Lyta.exe` yanına `settings.json` koyulduğunda ayarları USB/taşınabilir klasörden, aksi halde `%APPDATA%\Lyta\settings.json` üzerinden saklar.
-- **Düz Sac ve Bükümlü Plaka Desteği:**
-  - `PL` / `BL` (isteğe bağlı `FL`) düz sacları otomatik tanır, profil adını `PL` yapar, malzeme eşler (`MS` / `SS` / `AL`).
-  - Hem Tekla `L` profillerini (`BLL...`) hem de Tekla'dan hazır açınımlı gelen `KA` bloklu bükümlü plakaları (90° dışı açılar ve çoklu bükümler dahil) destekler.
-- **Esnek Büküm Modları:**
-  - **Otomatik Büküm Uzama Düşümü:** DIN 6935, sabit K-faktörü veya kalınlık katsayısı (`n × t`).
-  - **Düşümsüz Açınım (`BD = 0 mm`):** Hem `L` hem `KA` bükümlü plakalarda sac küçültülmeden tam dış kol toplamı olarak açınım alma.
-  - **Sadece 3 Görünüş + Kesit Modu:** Bükümlü parçalarda açınım (`CUT`) üretmeden, bükümcünün kendi kalıbına göre açınım alabilmesi için **gerçek 1:1 et kalınlıklı Üst Görünüş, Ön Görünüş, delik kesikli Kesit A-A ve `A-A` kesit işaretleri** çıkarma (hem tekil DXF'te hem `tum_kesimler.dxf` içinde).
-- **1:1 Ölçekli DXF Çıktıları ve Klasörleme:**
-  - Tüm açınım ve kesit geometrileri gerçek **1:1 mm** ölçeğinde ve tam Türkçe karakterlerle (`ÇĞİÖŞÜçğıöşü`) çizilir.
-  - **Kalınlık ve Bükümlü Alt Klasörleme:** Düz saclar `2mm\`, `5mm\`, `8mm\`, `10mm\` klasörlerine; bükümlüler ayrı `Bukumlu\` klasörüne ayrılır.
-  - **Tüm Kesimler Özet DXF (`tum_kesimler.dxf`):** Tüm kesimleri kategorilere göre çerçevelenmiş, her parçası 1:1 ölçekli, poz + adet başlıklı ve dış ölçülü tek bir DXF dosyasında toplar.
-  - Dosya adında malzeme (`MS` / `SS` / `AL`) ekleme/çıkarma seçeneği ve `parca_listesi.csv` desteği.
-- **A4 Abkant Büküm Föyü (`abkant_bukum_foyu.pdf`):** Tüm bükümlü parçaları tek çok sayfalı A4 yatay PDF kitapçığında (açınım, dış/iç yüzey ölçülü + delikli `KESİT A-A` ve operatör büküm tablosu ile) toplar.
-- **Dönüştürmeden Adet Düzenleme:** Tablodaki **Adet** sütununa çift tıklayarak veya parça panelinden adet değiştirilebilir; **`0` veya altına** çekilen parçalar için hiçbir çıktı (DXF/NC1/PDF/CSV) üretilmez.
-- **Lazer Markalama:** İsteğe bağlı poz numarası, proje adı, özel yazı ve kesik/düz büküm çizgisi (`MARK` / `SCRIBE` / `2` katmanında vektör çizgi veya DXF TEXT).
+## Key Features
 
-## Mimari ve Klasör Yapısı
+- **Multi-Language & Engineering Drawing Standards (`EN` / `TR` / `DE`):**
+  - Full **English, Turkish, and German** localization for UI, DXF drawings, and PDF sheets with instant live language switching.
+  - **`ISO 128 / DIN` (First-Angle Projection · A4 PDF)** and **`ASME Y14.3 / ANSI` (Third-Angle Projection · US Letter PDF)** drawing standards with standard projection symbols and **45° `ANSI31` hatched `SECTION A-A`** (continuous outer/inner plate walls, unhatched cut hole bores, `CENTER` axes, and `DASHED` hidden lines).
+  - **Imperial-Ready Unit Architecture (`lyta/core/units.py`):** Metric (`mm`) active; fractional/decimal Imperial (`inch`) architecture ready.
+- **Single-File Portable Executable (`Lyta.exe`):** Runs directly on Windows 10/11 (64-bit) without installation or Python. Uses a local `settings.json` beside `Lyta.exe` when present (USB-portable mode), otherwise `%APPDATA%\Lyta\settings.json`.
+- **Flat & Bent Plate Support:**
+  - Automatically detects `PL` / `BL` (and optional `FL`) flat plates, normalizes profile names to `PL`, and maps steel/stainless/aluminum grades (`MS` / `SS` / `AL`, supporting EN/DIN and ASTM/AISI grades).
+  - Supports both Tekla `L`-profiles (`BLL...`) and Tekla pre-unfolded `KA`-block bent plates (including non-90° angles and multi-bend parts).
+- **Flexible Bending Modes:**
+  - **Automatic Bend Deduction:** DIN 6935, fixed K-factor, or thickness multiplier (`n × t`).
+  - **Zero-Deduction Flat Pattern (`BD = 0 mm`):** Unfolds both `L` and `KA` bent plates to exact outer flange sum without shrinking.
+  - **3 Orthographic Views + Section A-A Only:** Skips flat cut geometry for bent plates and outputs 1:1 Front View, Top View, 45° hatched Section A-A, and `A-A` cutting-plane arrows (in both individual DXFs and `tum_kesimler.dxf`) so press-brake operators can apply their own tooling allowance.
+- **1:1 Scale DXF Export & Organization:**
+  - **Subfolder Grouping:** Sorts flat plates by thickness (`2mm\`, `5mm\`, `8mm\`, `10mm\`, …) and isolates bent plates into `Bukumlu\`.
+  - **Combined Overview DXF (`tum_kesimler.dxf`):** Collects all parts in 1:1 scale inside categorized bordered frames with part mark, quantity, outer dimensions, and bent cross-sections on separate layers/colors.
+  - Customizable DXF filenames (optional `MS`/`SS`/`AL` material tag) and `parca_listesi.csv` summary export.
+- **Press-Brake Bend Sheet PDF (`abkant_bukum_foyu.pdf`):** Compiles all bent plates into a multi-page landscape A4 / US Letter PDF booklet with flat pattern backgauge dimensions, outer/inner dimensioned 45° hatched `SECTION A-A`, and bend schedule table.
+- **Inline Quantity Editing:** Double-click the **Qty** column or use the Part panel before converting; setting quantity to **`0` or below** excludes the part from all outputs (DXF, NC1, PDF, CSV).
+- **Laser Marking:** Optional part mark, project name, custom text, and dashed/solid bend lines on `MARK` / `SCRIBE` / `2` layer (single-stroke vector lines or DXF TEXT).
 
-Ayrıntılı katman ve modül tasarımı için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) belgesine bakın.
+## Architecture & Project Layout
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete layer diagram and module reference.
 
 ```text
 Lyta/
 ├── lyta/
-│   ├── core/          # Saf Python (stdlib) çekirdek: modeller, ayarlar, DSTV ayrıştırıcı, büküm, 3B kesit, standartlar, birimler
-│   ├── i18n/          # Saf Python (stdlib) çoklu dil katalogları (TR / EN / DE)
-│   ├── engine/        # Başsız (headless) dönüştürme motoru ve Python API (LytaEngine, ConversionReport)
-│   ├── exporters/     # Genişletilebilir çıktı üreticileri (DXF, Özet DXF, NC1, CSV, A4/Letter PDF)
-│   └── ui/            # PySide6 masaüstü arayüzü (tema, önizleme, diyaloglar, ana pencere)
-├── assets/            # Uygulama ikonu (app.ico)
-├── docs/              # Mimari dokümantasyon (ARCHITECTURE.md) ve görseller (images/)
-├── tests/             # Otomatik regresyon testleri (unittest)
-├── lyta_app.py        # Masaüstü uygulama başlatıcısı
-├── pyproject.toml     # Paketleme ve test yapılandırması
-└── build.ps1          # Tek dosya portable Lyta.exe derleme betiği
+│   ├── core/          # Pure Python (stdlib) core: models, config, DSTV parser, bending, 3D section, standards, units
+│   ├── i18n/          # Pure Python (stdlib) localization catalogs (TR / EN / DE)
+│   ├── engine/        # Headless conversion engine & Python API (LytaEngine, ConversionReport)
+│   ├── exporters/     # Extensible output exporters (DXF, Overview DXF, NC1, CSV, A4/Letter PDF)
+│   └── ui/            # PySide6 desktop interface (theme, preview, dialogs, main window)
+├── assets/            # Application icon (app.ico)
+├── docs/              # Architecture guide, changelog, third-party licenses, Turkish README, screenshots
+├── tests/             # Self-contained regression test suite (unittest)
+├── .github/           # CI/Release workflows, issue templates, CONTRIBUTING.md, SECURITY.md
+├── lyta_app.py        # Desktop application entry point
+├── pyproject.toml     # Packaging & test configuration
+└── build.ps1          # Single-file portable Lyta.exe build script
 ```
 
-## Python Engine API Kullanımı (Başsız / Otomasyon)
+## Headless Python Engine API
 
-`lyta.core` saf Python standart kütüphanesiyle, `lyta.engine` ise arayüz gerektirmeden (headless) çalışır:
+`lyta.core` uses only the Python standard library, and `lyta.engine` runs completely headless (no Qt/GUI required for DXF/NC1/CSV):
 
 ```python
 from lyta import LytaEngine, Settings
@@ -70,63 +72,67 @@ settings = Settings(
     dxf_group_by_thickness=True,
     dxf_export_overview=True,
     export_bend_pdf=False,
+    language="en",
+    drawing_standard="AUTO",
 )
 engine = LytaEngine(settings)
-parts = engine.analyze_directory(r"C:\Projeler\DSTV_Plates")
-report = engine.convert(parts, source_dir=r"C:\Projeler\DSTV_Plates", output_dir=r"C:\Cikti")
-print(f"Tamamlandı: {report.ok} parça, özet DXF: {report.overview_path}")
+parts = engine.analyze_directory(r"C:\Projects\DSTV_Plates")
+report = engine.convert(parts, source_dir=r"C:\Projects\DSTV_Plates", output_dir=r"C:\Output")
+print(f"Done: {report.ok} parts, overview DXF: {report.overview_path}")
 ```
 
-## DXF Katman ve Renk Yapısı
+## DXF Layer & Color Specification
 
-| Katman | ACI Renk | İçerik |
-| --- | --- | --- |
-| `CUT` | 1 (Kırmızı) | 1:1 dış kontur, iç boşluklar, delik ve slotlar |
-| `MARK` / `SCRIBE` / `2` | 2 (Sarı) | Büküm çizgileri ve lazer markalama yazıları |
-| `OLCU` | 3 (Yeşil) | 1:1 dış en/boy ve kesit kol ölçülendirmeleri |
-| `ETIKET` | 4 (Camgöbeği) | Parça başlıkları (`POZ`, `ADET`, kalınlık) ve büküm açıları |
-| `CERCEVE` | 5 (Mavi) | Kategori dış çerçeveleri (`border`) |
-| `KESIT` | 6 (Magenta) | 1:1 kıvrılmış yandan kesit (sürekli duvar) ve 3 görünüş konturları |
-| `TARAMA` | 8 (Gri) | 45° `ANSI31` dolu çelik kesit taraması (delik içleri hariç) |
-| `BASLIK` | 7 (Beyaz) | Proje ve kategori başlıkları |
-| `PARCA_CERCEVE` | 8 (Gri) | Parça hücre çerçeveleri ve ayırıcı çizgiler |
-| `GIZLI` | 9 (Açık Gri) | `DASHED` gizli delik ve kenar çizgileri |
-| `EKSEN` | 30 (Turuncu) | `CENTER` delik ve slot eksen çizgileri |
-| `KESIT_ISARET` | 30 (Turuncu) | `PHANTOM` `A - A` kesit kesme düzlemi, okları ve harfleri |
+| Layer | ACI Color | Linetype | Contents |
+| --- | --- | --- | --- |
+| `CUT` | 1 (Red) | `CONTINUOUS` | 1:1 outer contours, inner cutouts, holes, and slots |
+| `MARK` / `SCRIBE` / `2` | 2 (Yellow) | `CONTINUOUS` | Bend lines and laser marking text |
+| `OLCU` | 3 (Green) | `CONTINUOUS` | 1:1 linear outer and section flange dimensions |
+| `ETIKET` | 4 (Cyan) | `CONTINUOUS` | Part headers (`POS`, `QTY`, thickness) and bend angles |
+| `CERCEVE` | 5 (Blue) | `CONTINUOUS` | Category outer border frames |
+| `KESIT` | 6 (Magenta) | `CONTINUOUS` | 1:1 formed cross-section (continuous walls) & 3-view contours |
+| `TARAMA` | 8 (Gray) | `CONTINUOUS` | 45° `ANSI31` solid steel section hatch (excluding cut holes) |
+| `BASLIK` | 7 (White) | `CONTINUOUS` | Project and category titles |
+| `PARCA_CERCEVE` | 8 (Gray) | `CONTINUOUS` | Part cell frames and divider lines |
+| `GIZLI` | 9 (Light Gray) | `DASHED` | Hidden hole walls and hidden plate edges |
+| `EKSEN` | 30 (Orange) | `CENTER` | Hole and slot centerlines |
+| `KESIT_ISARET` | 30 (Orange) | `PHANTOM` | `A - A` cutting plane, arrows, and section labels |
 
-## İndirme ve Kullanım (Portable)
+## Download & Usage (Portable)
 
-1. [GitHub Releases](https://github.com/ADLMedia/lyta/releases) sayfasından en güncel **`Lyta.exe`** dosyasını indirin.
-2. Çift tıklayıp çalıştırın, Tekla DSTV (`.nc1`) klasörünü seçin, önizleme ve adetleri kontrol edip **Dönüştür** butonuna basın.
+1. Download the latest **`Lyta.exe`** from [GitHub Releases](https://github.com/ADLMedia/Lyta/releases/latest).
+2. Double-click to run, select your Tekla DSTV (`.nc1`) folder, review previews and quantities, and click **Convert**.
 
-## Kaynak Koddan Çalıştırma, Test ve Derleme
+## Run from Source, Test & Build
 
 ```powershell
 python -m pip install -r requirements.txt
 python lyta_app.py
-# veya modül olarak:
+# or as a module:
 python -m lyta
 ```
 
-Otomatik testleri çalıştırmak için:
+Run the automated test suite:
 
 ```powershell
+$env:QT_QPA_PLATFORM = "offscreen"
 python -m unittest discover -s tests -v
 ```
 
-Tek dosya portable `Lyta.exe` derlemek için:
+Build the standalone portable `Lyta.exe`:
 
 ```powershell
-.\build.ps1
+powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-## Katkıda Bulunma, Güvenlik ve Lisans
+## Contributing, Security & License
 
-- Katkı kuralları ve geliştirme akışı: [CONTRIBUTING.md](CONTRIBUTING.md)
-- Güvenlik politikası ve özel bildirim: [SECURITY.md](SECURITY.md)
-- Lisans: [MIT License](LICENSE) · Üçüncü parti kütüphane lisansları (PySide6 LGPLv3, ezdxf MIT vb.): [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
+- Contribution guide: [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
+- Security policy: [.github/SECURITY.md](.github/SECURITY.md)
+- Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md)
+- License: [MIT License](LICENSE) · Third-party library licenses (PySide6 LGPLv3, ezdxf MIT, etc.): [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md)
 
-## ADLMedia Tekla Araçları
+## ADLMedia Tekla Tools
 
-- [**TeklaDowngrader**](https://github.com/ADLMedia/TeklaDowngrader) — Yeni sürüm Tekla Structures modellerini (2016–2026+) Tekla Structures 19.0 biçimine dönüştüren Windows masaüstü uygulaması.
-- [**FerroCore**](https://github.com/ADLMedia/FerroCore) — Tekla Structures (19.0–2026.0) için çelik metraj, stok düşümü ve 2D CAD Kesim Föyü PDF uygulaması.
+- [**TeklaDowngrader**](https://github.com/ADLMedia/TeklaDowngrader) — Windows desktop tool to downgrade newer Tekla Structures models (2016–2026+) to Tekla Structures 19.0 format.
+- [**FerroCore**](https://github.com/ADLMedia/FerroCore) — Steel quantity takeoff, stock deduction, and 2D CAD Cutting Sheet PDF application for Tekla Structures (19.0–2026.0).

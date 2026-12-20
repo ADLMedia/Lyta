@@ -25,7 +25,7 @@ python -m lyta
 
 ## Mimari Kurallar
 
-Değişiklik yaparken aşağıdaki katman sınırlarına uyun (ayrıntılar için [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)):
+Değişiklik yaparken aşağıdaki katman sınırlarına uyun (ayrıntılar için [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md)):
 
 1. **`lyta/core/` ve `lyta/i18n/` saf Python standart kütüphanesi (stdlib) kalmalıdır:**
    - Bu paketlerde `PySide6`, `ezdxf` veya başka harici paket import edilmemelidir (`test_core_is_pure_stdlib` ile otomatik denetlenir).
