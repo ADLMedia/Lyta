@@ -272,7 +272,7 @@ class PartPreview(QWidget):
             p.save()
             p.setFont(QFont("Segoe UI", 7.5))
             p.setPen(QColor("#64748b"))
-            p.drawText(QRectF(8, 5, flat_w - 16, 16), Qt.AlignLeft | Qt.AlignVCenter, "↻ 90° yatay görünüm")
+            p.drawText(QRectF(8, 5, flat_w - 16, 16), Qt.AlignLeft | Qt.AlignVCenter, t("pdf.rot90", self.lang))
             p.restore()
 
         # dış ölçüler

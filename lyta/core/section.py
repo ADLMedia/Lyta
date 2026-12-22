@@ -617,7 +617,7 @@ def compute_bent_3views_data(
     # Üst görünüş (L_b x sec_w) dış konturu
     if sec["is_tapered"] and sec["secondary_chain"]:
         s_ch = sec["secondary_chain"]
-        p_is_end = (p_ch["label"] in ("Üst kenar", "Sağ kenar"))
+        p_is_end = (p_ch["edge_key"] in ("top", "right"))
         lo_a = s_ch["start"] - p_ch["start"]
         hi_a = s_ch["end"] - p_ch["start"]
         u_a0, u_a1 = _map_flat_s_to_u(lo_a), _map_flat_s_to_u(hi_a)

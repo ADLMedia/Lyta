@@ -9,16 +9,17 @@ from datetime import datetime
 
 from lyta.core.config import Settings
 from lyta.core.models import PartResult
+from lyta.i18n import t
 
 def write_nc1(res: PartResult, s: Settings, out_dir: str | None) -> str:
     """Sonucu diske yazar. out_dir None ise kaynak dosyanın üzerine yazar. Hedef yolu döner."""
     if res.output_lines is None:
-        raise ValueError("Yazılacak çıktı yok")
+        raise ValueError(t("err.no_output", s.language))
     if out_dir:
         os.makedirs(out_dir, exist_ok=True)
         target = os.path.join(out_dir, res.filename)
         if os.path.abspath(target) == os.path.abspath(res.path):
-            raise ValueError("Çıktı klasörü kaynak klasörle aynı olamaz")
+            raise ValueError(t("dlg.invalid_out_msg", s.language))
     else:
         target = res.path
         if not res.needs_write:

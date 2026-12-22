@@ -40,12 +40,12 @@ C = {
     "ok": "#16a34a",
 }
 
-KIND_META = {
-    core.KIND_PLATE: ("Düz sac", C["plate"]),
-    core.KIND_BENT: ("Bükümlü", C["bent"]),
-    core.KIND_MANUAL: ("Kontrol gerekli", C["manual"]),
-    core.KIND_SKIP: ("Atlanacak", C["skip"]),
-    core.KIND_ERROR: ("Hata", C["error"]),
+KIND_COLORS = {
+    core.KIND_PLATE: C["plate"],
+    core.KIND_BENT: C["bent"],
+    core.KIND_MANUAL: C["manual"],
+    core.KIND_SKIP: C["skip"],
+    core.KIND_ERROR: C["error"],
 }
 
 QSS = f"""

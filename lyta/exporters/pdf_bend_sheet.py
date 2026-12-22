@@ -660,7 +660,7 @@ def export_bend_pdf(
     spec = core.resolve_standard(standard, lang)
     valid = [r for r in bent_results if core.compute_bend_section_data(r, dim_mode=dim_mode) is not None]
     if not valid:
-        raise ValueError("PDF için bükümlü parça bulunamadı")
+        raise ValueError(t("err.no_bent", lang))
     os.makedirs(os.path.dirname(os.path.abspath(pdf_path)), exist_ok=True)
 
     page_size = QPageSize(QPageSize.Letter) if spec.paper_size == "LETTER" else QPageSize(QPageSize.A4)
