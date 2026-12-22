@@ -136,3 +136,4 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 - [**TeklaDowngrader**](https://github.com/ADLMedia/TeklaDowngrader) — Windows desktop tool to downgrade newer Tekla Structures models (2016–2026+) to Tekla Structures 19.0 format.
 - [**FerroCore**](https://github.com/ADLMedia/FerroCore) — Steel quantity takeoff, stock deduction, and 2D CAD Cutting Sheet PDF application for Tekla Structures (19.0–2026.0).
+- **[TeklaSteelStair](https://github.com/ADLMedia/TeklaSteelStair)** — Parametric steel stair & railing plugin suite (SteelStair & SteelStairPro) for Tekla Structures (19.0-2026+).
