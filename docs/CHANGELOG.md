@@ -2,6 +2,12 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.2.2] - 2026-12-22
+
+### Arayüz (i18n) ve PDF Föy Düzeltmeleri
+- **Tam Çoklu Dil (TR / EN / DE) Kapsamı:** İngilizce ve Almanca seçiliyken Türkçe kalan `Status` tablo notları, büküm/uyarı mesajları, sağ alt parça detay paneli, parça özel ayarları kartı ve alt çubuk bilgi metinleri tamamen yerelleştirildi; dil değişiminde tablo durum sütunu da anlık güncellenir.
+- **PDF Abkant Büküm Tablosu Başlık Sığdırma:** `3. PRESS-BRAKE BEND SCHEDULE` sütun genişlikleri yeniden dengelendi ve başlık metinlerine otomatik punto sığdırma eklenerek `Included Angle` ve `Length (mm)` başlıklarının kırpılması giderildi.
+
 ## [1.2.1] - 2026-12-22
 
 ### CNC / CAM Uyumluluk Düzeltmeleri
