@@ -12,7 +12,7 @@ from datetime import datetime
 
 from PySide6.QtCore import Qt, QMarginsF, QPointF, QRectF
 from PySide6.QtGui import (
-    QColor, QFont, QImage, QPageLayout, QPageSize,
+    QColor, QFont, QFontMetricsF, QImage, QPageLayout, QPageSize,
     QPainter, QPainterPath, QPdfWriter, QPen,
 )
 
@@ -546,27 +546,35 @@ def draw_bend_sheet_page(
     # --- SAĞ ALT KART: 3. Abkant Operatör Büküm Tablosu ---
     tab_area = _draw_card_frame(right_bot, t("pdf.card_table", lang))
     col_specs = [
-        (t("pdf.col_no", lang), 0.08),
-        (t("pdf.col_left", lang), 0.19),
-        (t("pdf.col_right", lang), 0.19),
-        (t("pdf.col_dir", lang), 0.14),
-        (t("pdf.col_angle", lang), 0.14),
-        (t("pdf.col_inner", lang), 0.14),
-        (t("pdf.col_len", lang), 0.12),
+        (t("pdf.col_no", lang), 0.06),
+        (t("pdf.col_left", lang), 0.16),
+        (t("pdf.col_right", lang), 0.16),
+        (t("pdf.col_dir", lang), 0.11),
+        (t("pdf.col_angle", lang), 0.16),
+        (t("pdf.col_inner", lang), 0.19),
+        (t("pdf.col_len", lang), 0.16),
     ]
     tw_tot = tab_area.width()
     rh = 24.0
     th_hdr = 24.0
     tx0, ty0 = tab_area.left(), tab_area.top()
 
-    # Tablo başlığı
+    # Tablo başlığı (sütun genişliğine göre taşma olmadan otomatik punto sığdırma)
     p.fillRect(QRectF(tx0, ty0, tw_tot, th_hdr), QColor("#e2e8f0"))
-    p.setFont(_font(10, bold=True))
     p.setPen(QColor("#1e293b"))
     cx_t = tx0
     for cname, frac in col_specs:
         cw_t = tw_tot * frac
-        p.drawText(QRectF(cx_t + 3, ty0, cw_t - 6, th_hdr), Qt.AlignCenter, cname)
+        avail_w = max(12.0, cw_t - 4.0)
+        hdr_f = _font(10, bold=True)
+        for sz in (10, 9, 8):
+            cand = _font(sz, bold=True)
+            if QFontMetricsF(cand).horizontalAdvance(cname) <= avail_w:
+                hdr_f = cand
+                break
+            hdr_f = cand
+        p.setFont(hdr_f)
+        p.drawText(QRectF(cx_t + 2, ty0, cw_t - 4, th_hdr), Qt.AlignCenter, cname)
         cx_t += cw_t
 
     ty_r = ty0 + th_hdr

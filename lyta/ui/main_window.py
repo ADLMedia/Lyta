@@ -329,7 +329,7 @@ class MainWindow(QMainWindow):
         self.ov_qty = QSpinBox()
         self.ov_qty.setRange(0, 9999)
         self.ov_qty.setSpecialValueText(t("part.override_qty_zero"))
-        self.ov_qty.setFixedWidth(96)
+        self.ov_qty.setFixedWidth(74)
         self.ov_qty.setToolTip(t("part.override_qty_tooltip"))
         self.ov_qty_orig_lbl = QLabel("")
         self.ov_qty_orig_lbl.setStyleSheet(f"color: {C['muted']}; font-size: 8.5pt;")
@@ -340,10 +340,10 @@ class MainWindow(QMainWindow):
         self.ov_mat.addItem(t("part.override_mat_ss"), "SS")
         self.ov_mat.addItem(t("part.override_mat_al"), "AL")
         self.ov_mat.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-        self.ov_mat.setMinimumContentsLength(8)
+        self.ov_mat.setMinimumContentsLength(10)
         qty_mat_row.addWidget(self.ov_qty)
         qty_mat_row.addWidget(self.ov_qty_orig_lbl)
-        qty_mat_row.addSpacing(8)
+        qty_mat_row.addSpacing(4)
         qty_mat_row.addWidget(self.lbl_ov_mat)
         qty_mat_row.addWidget(self.ov_mat, 1)
         self.lbl_ov_qty = QLabel(t("part.override_qty"))
@@ -832,7 +832,10 @@ class MainWindow(QMainWindow):
         self._update_bend_controls()
         self._update_mark_controls()
         self._update_output_controls()
-        self._fill_table(keep_selection=True)
+        if self.results and os.path.isdir(self.src_edit.text().strip()):
+            self.analyze(keep_selection=True)
+        else:
+            self._fill_table(keep_selection=True)
 
     def _retranslate_ui(self):
         lang = self.s.language
@@ -1201,22 +1204,23 @@ class MainWindow(QMainWindow):
             wdg.setEnabled(on)
         self.ed_mark_proj.setEnabled(on and self.chk_mark_proj.isChecked())
 
+        lang = self.s.language
         folder = self.src_edit.text().strip() if hasattr(self, "src_edit") else ""
         auto_proj = core.detect_project_name(folder)
         if auto_proj:
-            self.ed_mark_proj.setPlaceholderText(f"Otomatik: {auto_proj}")
+            self.ed_mark_proj.setPlaceholderText(t("set.mark_proj_auto", lang, proj=auto_proj))
         else:
-            self.ed_mark_proj.setPlaceholderText("Boş bırakılırsa klasörden otomatik alınır")
+            self.ed_mark_proj.setPlaceholderText(t("set.mark_proj_ph", lang))
 
         if not on:
-            self.lbl_mark_example.setText("Lazer yazısı kapalı (sadece parçaya özel ayar varsa eklenir).")
+            self.lbl_mark_example.setText(t("set.mark_off_msg", lang))
         else:
             use_tr = self._current_fmt() in ("DXF", "BOTH")
             sample = core.build_mark_text(
                 "PLK\\1", folder or "PROJE_ADI", self.s, core.PartOverride(), preserve_turkish=use_tr
             )
             self.lbl_mark_example.setText(
-                f"Örnek yazı: <b>{sample}</b>" if sample else "En az bir yazı içeriği seçin veya özel yazı girin."
+                t("set.mark_sample", lang, sample=sample) if sample else t("set.mark_empty_msg", lang)
             )
 
     def _set_output_format(self, fmt: str):
@@ -1270,6 +1274,7 @@ class MainWindow(QMainWindow):
         self.chk_dxf_name_mat.setEnabled(has_dxf and self.cb_dxf_name.currentData() != "SIMPLE")
         self.chk_dxf_display.setEnabled(has_dxf)
 
+        lang = self.s.language
         if hasattr(self, "lbl_dxf_name_example"):
             if self.cb_dxf_name.currentData() == "SIMPLE":
                 ex_name = "PLK_1.dxf"
@@ -1278,28 +1283,26 @@ class MainWindow(QMainWindow):
             else:
                 ex_name = "PLK_1_8mm_x2.dxf"
             if self.chk_dxf_group_thk.isChecked():
-                self.lbl_dxf_name_example.setText(
-                    f"Örnek DXF yolu: <b>8mm\\{ex_name}</b>  ·  Bükümlüler: <b>Bukumlu\\</b>"
-                )
+                self.lbl_dxf_name_example.setText(t("set.dxf_example_group", lang, ex=ex_name))
             else:
-                self.lbl_dxf_name_example.setText(f"Örnek DXF yolu: <b>{ex_name}</b>")
+                self.lbl_dxf_name_example.setText(t("set.dxf_example_flat", lang, ex=ex_name))
             self.lbl_dxf_name_example.setEnabled(has_dxf)
 
         sub_dir = "Lyta_DXF" if fmt == "DXF" else ("Lyta_Cikti" if fmt == "BOTH" else "Lyta_NC1")
-        self.out_edit.setPlaceholderText(f"Otomatik: <kaynak>\\{sub_dir}")
+        self.out_edit.setPlaceholderText(t("footer.auto_placeholder", lang, sub=sub_dir))
         self.out_edit.setEnabled(sep)
         self.btn_out.setEnabled(sep)
         self.btn_out_open.setEnabled(sep)
         self.chk_backup.setEnabled((not sep) and has_nc1)
         if hasattr(self, "lbl_out_hint"):
-            thk_tag = " · kalınlığa göre alt klasör" if (has_dxf and self.chk_dxf_group_thk.isChecked()) else ""
+            thk_tag = t("footer.hint_thk_tag", lang) if (has_dxf and self.chk_dxf_group_thk.isChecked()) else ""
             if fmt == "DXF":
-                self.lbl_out_hint.setText(f"Yalnızca .dxf üretilir{thk_tag}")
+                self.lbl_out_hint.setText(t("footer.hint_dxf", lang, tag=thk_tag))
             elif fmt == "NC1":
-                self.lbl_out_hint.setText("Yalnızca .nc1 üretilir")
+                self.lbl_out_hint.setText(t("footer.hint_nc1", lang))
             else:
                 self.lbl_out_hint.setText(
-                    f"DXF\\ ve NC1\\ alt klasörlerine ayrı yazılır{thk_tag}" if sep else f"NC1 üzerine, DXF \\Lyta_DXF içine yazılır{thk_tag}"
+                    t("footer.hint_both_sep", lang, tag=thk_tag) if sep else t("footer.hint_both_over", lang, tag=thk_tag)
                 )
         if hasattr(self, "btn_convert"):
             self._update_convert_btn_text()
@@ -1621,17 +1624,18 @@ class MainWindow(QMainWindow):
             return
 
         r = sel[0]
+        lang = self.s.language
         dim_mode = self.s.section_dim_mode
         vec_pv = self.s.output_format in ("DXF", "BOTH") and self.s.dxf_text_mode == "VECTOR"
         self.sec_dim_bar.setVisible(r.kind == core.KIND_BENT and bool(r.bend_info))
         self.btn_sec_outer.setChecked(dim_mode != "INNER")
         self.btn_sec_inner.setChecked(dim_mode == "INNER")
-        self.preview.set_part(r, vector_preview=vec_pv, dim_mode=dim_mode, lang=self.s.language)
-        kind_txt = t(f"kind.{r.kind}", self.s.language)
+        self.preview.set_part(r, vector_preview=vec_pv, dim_mode=dim_mode, lang=lang)
+        kind_txt = t(f"kind.{r.kind}", lang)
         _, color = KIND_META[r.kind]
         title = r.piece or r.filename
         if len(sel) > 1:
-            title = f"{title}  (+{len(sel) - 1} parça)"
+            title = f"{title}  {t('part.more_parts', lang, n=len(sel) - 1)}"
         self.pv_title.setText(title)
         self.pv_warn_badge.setVisible(bool(r.warnings))
         self.pv_kind.setText(kind_txt)
@@ -1642,20 +1646,21 @@ class MainWindow(QMainWindow):
         rows: list[tuple[str, str]] = []
         for w_txt in r.warnings:
             rows.append((
-                f"<span style='color:{C['warn']}; font-weight:600'>Uyarı</span>",
+                f"<span style='color:{C['warn']}; font-weight:600'>{t('part.det_warn', lang)}</span>",
                 f"<span style='color:#92400e; font-weight:600'>{w_txt}</span>",
             ))
         mat_txt = f"{r.material_new} ({r.material_old})" if r.material_new and r.material_new != r.material_old else r.material_old
         if r.override.qty is not None:
+            orig_note = t("part.det_orig", lang, orig=r.qty_orig or "1")
             if core.parse_qty_int(r.qty, default=0) <= 0:
-                qty_disp = f"<b style='color:{C['manual']}'>0 (Çıktı alınmayacak)</b> <span style='color:{C['muted']}'>(orijinal: {r.qty_orig or '1'})</span>"
+                qty_disp = f"<b style='color:{C['manual']}'>{t('part.det_qty_zero', lang)}</b> <span style='color:{C['muted']}'>({orig_note})</span>"
             else:
-                qty_disp = f"<b style='color:{C['accent']}'>{r.qty}</b> <span style='color:{C['muted']}'>(orijinal: {r.qty_orig or '1'})</span>"
+                qty_disp = f"<b style='color:{C['accent']}'>{r.qty}</b> <span style='color:{C['muted']}'>({orig_note})</span>"
         else:
             qty_disp = f"<b>{r.qty or '1'}</b>"
         rows += [
-            ("Dosya / Profil", f"<b>{r.filename}</b>  ·  {r.profile or '—'}"),
-            ("Malzeme / Adet", f"{mat_txt or '—'}  ·  {qty_disp}"),
+            (t("part.det_file_prof", lang), f"<b>{r.filename}</b>  ·  {r.profile or '—'}"),
+            (t("part.det_mat_qty", lang), f"{mat_txt or '—'}  ·  {qty_disp}"),
         ]
         if r.bend_info:
             bi = r.bend_info
@@ -1663,21 +1668,22 @@ class MainWindow(QMainWindow):
             if bi.get("source") == "KA":
                 bends_list = bi.get("bends") or []
                 ka_src_lbl = (
-                    f"Düşümsüz tam dış boy · {len(bends_list)} büküm"
+                    t("part.det_ka_nobd", lang, n=len(bends_list))
                     if bi.get("bd_zero")
-                    else f"Tekla hazır açınım · {len(bends_list)} büküm"
+                    else t("part.det_ka_tekla", lang, n=len(bends_list))
                 )
                 rows.append((
-                    "Kesim ölçüsü",
+                    t("part.det_cut_size", lang),
                     f"<b>{r.size_text} mm</b>, t = {core.fmt_thk(bi['t'])} mm  "
                     f"<span style='color:{C['muted']}'>({ka_src_lbl})</span>",
                 ))
-                bd_src = bi.get("bd_source", "Genel")
+                bd_src = bi.get("bd_source", t("core.src_global", lang))
                 if bi.get("bd_zero"):
-                    ka_bd_txt = f"<b style='color:{C['manual']}'>Kapalı (0 mm)</b> — tam dış kol toplamı ({bd_src})"
+                    ka_bd_txt = f"<b style='color:{C['manual']}'>{t('part.det_bd_off_ka', lang)}</b> — {t('part.det_bd_off_ka_desc', lang, src=bd_src)}"
                 else:
-                    ka_bd_txt = f"~{bi.get('bd', 0):g} mm (Tekla açınım düşümü, {bd_src})"
-                rows.append(("Büküm düşümü", ka_bd_txt))
+                    ka_bd_txt = t("part.det_bd_tekla_desc", lang, bd=f"{bi.get('bd', 0):g}", src=bd_src)
+                rows.append((t("part.det_bd", lang), ka_bd_txt))
+                up_w, dn_w = t("part.dir_up", lang), t("part.dir_down", lang)
                 for idx, b in enumerate(bends_list, 1):
                     if abs(b.x1 - b.x2) < 0.5:
                         axis_txt = f"x = {core.fmt_mm(b.x1)} mm"
@@ -1685,57 +1691,63 @@ class MainWindow(QMainWindow):
                         axis_txt = f"y = {core.fmt_mm(b.y1)} mm"
                     else:
                         axis_txt = f"({core.fmt_mm(b.x1)}, {core.fmt_mm(b.y1)}) → ({core.fmt_mm(b.x2)}, {core.fmt_mm(b.y2)})"
-                    k_lbl = f"Büküm {idx}" if len(bends_list) > 1 else "Büküm"
+                    k_lbl = t("part.det_bend_idx", lang, i=idx) if len(bends_list) > 1 else t("part.det_bend", lang)
                     ic_val = core.format_angle_val(max(0.0, 180.0 - abs(b.angle)))
+                    b_lbl = core.format_bend_label(
+                        b.angle, style="ui_long", radius=b.radius, up_word=up_w, down_word=dn_w
+                    )
                     rows.append((
                         k_lbl,
-                        f"{axis_txt} · <b>{core.format_bend_label(b.angle, style='ui_long', radius=b.radius)}</b> · Abkant iç açı: <b>{ic_val}°</b>",
+                        f"{axis_txt} · <b>{b_lbl}</b> · {t('part.det_inner_angle', lang)}: <b>{ic_val}°</b>",
                     ))
             else:
                 bd_is_zero = abs(float(bi["bd"])) < 1e-6
                 bd_txt = (
-                    f"<b style='color:{C['manual']}'>Kapalı (0 mm)</b> — tam kol toplamı ({bi['bd_source']})"
+                    f"<b style='color:{C['manual']}'>{t('part.det_bd_off_ka', lang)}</b> — {t('part.det_bd_off_l_desc', lang, src=bi['bd_source'])}"
                     if bd_is_zero
                     else f"{bi['bd']:g} mm  ({bi['bd_label']}, {bi['bd_source']})"
                 )
+                legs_txt = t("part.det_legs", lang, v=core.fmt_mm(bi["leg_v"]), u=core.fmt_mm(bi["leg_u"]))
                 rows += [
                     (
-                        "Kesim ölçüsü",
+                        t("part.det_cut_size", lang),
                         f"<b>{core.fmt_mm(bi['length'])} × {core.fmt_mm(bi['w'])} mm</b>, t = {core.fmt_thk(bi['t'])} mm  "
-                        f"<span style='color:{C['muted']}'>(Kollar: v={core.fmt_mm(bi['leg_v'])}, u={core.fmt_mm(bi['leg_u'])})</span>",
+                        f"<span style='color:{C['muted']}'>({legs_txt})</span>",
                     ),
-                    ("Büküm düşümü", bd_txt),
+                    (t("part.det_bd", lang), bd_txt),
                     (
-                        "Büküm / Delik",
-                        f"Alt kenardan {core.fmt_mm(bi['y_bend'])} mm (90° · İç açı: 90°)  ·  "
-                        f"{'Delik tarafı ters çevrildi' if bi['flipped'] else 'Delik tarafı normal'}",
+                        t("part.det_bend_hole", lang),
+                        f"{t('part.det_from_bot', lang, y=core.fmt_mm(bi['y_bend']))}  ·  "
+                        f"{t('part.det_hole_flipped', lang) if bi['flipped'] else t('part.det_hole_normal', lang)}",
                     ),
                 ]
             if sec_d:
                 p_ch = sec_d["primary_chain"]
                 s_ch = sec_d["secondary_chain"]
-                ch_txt = " + ".join(core.fmt_mm(v) for v in p_ch["segments"]) + f" mm ({p_ch['label']})"
+                p_lbl = t(f"part.edge_{p_ch['edge_key']}", lang) if p_ch.get("edge_key") else p_ch["label"]
+                ch_txt = " + ".join(core.fmt_mm(v) for v in p_ch["segments"]) + f" mm ({p_lbl})"
                 if s_ch:
-                    ch_txt += "<br>" + " + ".join(core.fmt_mm(v) for v in s_ch["segments"]) + f" mm ({s_ch['label']})"
-                rows.append(("Dayama aralıkları", ch_txt))
-                mode_s = "İç yüzey" if dim_mode == "INNER" else "Dış yüzey"
+                    s_lbl = t(f"part.edge_{s_ch['edge_key']}", lang) if s_ch.get("edge_key") else s_ch["label"]
+                    ch_txt += "<br>" + " + ".join(core.fmt_mm(v) for v in s_ch["segments"]) + f" mm ({s_lbl})"
+                rows.append((t("part.det_backgauge", lang), ch_txt))
+                mode_s = t("pdf.sec_foot_inner", lang) if dim_mode == "INNER" else t("pdf.sec_foot_outer", lang)
                 leg_str = " / ".join(core.fmt_mm(sg["length"]) for sg in sec_d["section"]["segments"])
-                rows.append(("Kesit kol boyları", f"<b>{leg_str} mm</b> ({mode_s})"))
+                rows.append((t("part.det_sec_legs", lang), f"<b>{leg_str} mm</b> ({mode_s})"))
         elif r.size_text:
-            rows.append(("Kesim ölçüsü", f"<b>{r.size_text} mm</b>, t = {core.fmt_thk(r.thickness)} mm"))
+            rows.append((t("part.det_cut_size", lang), f"<b>{r.size_text} mm</b>, t = {core.fmt_thk(r.thickness)} mm"))
         if r.mark_info:
             m_disp = (
                 r.mark_info.get("dxf_text") or r.mark_info["text"]
                 if self.s.output_format in ("DXF", "BOTH")
                 else r.mark_info["text"]
             )
-            rows.append(("Lazer yazısı", f"<b>{m_disp}</b> ({r.mark_info['height']} mm)"))
+            rows.append((t("part.det_mark", lang), f"<b>{m_disp}</b> ({r.mark_info['height']} mm)"))
         if r.note and not r.bend_info:
-            rows.append(("Durum", r.note))
+            rows.append((t("part.det_status", lang), r.note))
         st = self.written.get(r.path)
         if st:
-            st_txt = "Hata" if st == "HATA" else (", ".join(st) if isinstance(st, list) else str(st))
-            rows.append(("Çıktı", st_txt))
+            st_txt = t("part.det_err", lang) if st == "HATA" else (", ".join(st) if isinstance(st, list) else str(st))
+            rows.append((t("part.det_output", lang), st_txt))
 
         html = "<table cellspacing='0' cellpadding='1'>" + "".join(
             f"<tr><td style='color:{C['muted']}; padding-right:12px; vertical-align:top'>{k}</td><td>{v}</td></tr>"
@@ -1748,10 +1760,11 @@ class MainWindow(QMainWindow):
     def _populate_override_card(self, sel: list[core.PartResult]):
         self._loading_part = True
         try:
+            lang = self.s.language
             has_sel = bool(sel)
             self.ov_card.setEnabled(has_sel)
             if not has_sel:
-                self.ov_title.setText("Bu parçaya özel ayarlar")
+                self.ov_title.setText(t("part.override_title", lang))
                 self.ov_include.setChecked(True)
                 self.ov_flip.setChecked(False)
                 self.ov_flip.setEnabled(False)
@@ -1770,9 +1783,9 @@ class MainWindow(QMainWindow):
                 return
 
             if len(sel) == 1:
-                self.ov_title.setText("Bu parçaya özel ayarlar")
+                self.ov_title.setText(t("part.override_title", lang))
             else:
-                self.ov_title.setText(f"Bu parçaya özel ayarlar ({len(sel)} parça seçili)")
+                self.ov_title.setText(t("part.override_multi", lang, n=len(sel)))
 
             ovs = [r.override for r in sel]
             all_bent_any = all(r.kind == core.KIND_BENT for r in sel)
@@ -1790,9 +1803,9 @@ class MainWindow(QMainWindow):
             self.ov_qty.setValue(max(0, cur_qtys[0]))
             if len(sel) == 1:
                 orig_s = sel[0].qty_orig or "1"
-                self.ov_qty_orig_lbl.setText(f"Orijinal: {orig_s}")
+                self.ov_qty_orig_lbl.setText(t("part.qty_orig_lbl", lang, orig=orig_s))
             else:
-                self.ov_qty_orig_lbl.setText(f"{len(sel)} parçaya uygulanır")
+                self.ov_qty_orig_lbl.setText(t("part.qty_multi_lbl", lang, n=len(sel)))
 
             self.ov_bd_mode.setEnabled(all_bent_any)
             manual_idx = self.ov_bd_mode.findData("MANUAL")

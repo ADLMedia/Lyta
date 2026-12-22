@@ -34,6 +34,7 @@ from lyta.core.marking import (
 )
 from lyta.core.models import BendLine, Hole
 from lyta.core.utils import fmt_mm, format_angle_val
+from lyta.i18n import t as tr
 
 def din6935_k(r: float, t: float) -> float:
     """DIN 6935 düzeltme faktörü -> K-faktörü (nötr eksen oranı, 0..0.5)."""
@@ -56,7 +57,7 @@ def bend_params(t: float, r_file: float, s: Settings) -> tuple[float, float, flo
     if not s.apply_bend_deduction:
         k_phys = s.k_factor if s.bend_method == "KFACTOR" else din6935_k(r, t)
         ba_phys = (math.pi / 2.0) * (r + k_phys * t)
-        return 0.0, r, ba_phys, "Düşüm kapalı (BD = 0)"
+        return 0.0, r, ba_phys, tr("core.bd_off", s.language)
     if s.bend_method == "TFACTOR":
         bd = s.t_factor * t
         ba = max(0.0, 2.0 * (r + t) - bd)
@@ -89,16 +90,17 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
     Her AK bloğunun ilk satırındaki X bayrağından köşe/topuk referansı otomatik okunur.
     """
     ov = ov or PartOverride()
+    lang = s.language
     a, b = nc.getf(F_HEIGHT), nc.getf(F_WIDTH)   # v kolu, u kolu (dış ölçü)
     t = nc.getf(F_TF) or nc.getf(F_TW)
     r_file = nc.getf(F_RADIUS)
     if a <= 0 or b <= 0 or t <= 0:
-        return None, None, "Kol ölçüleri veya kalınlık okunamadı"
+        return None, None, tr("core.err_dims", lang)
 
     blocks = nc.blocks()
     unsupported = sorted({tag for tag, _ in blocks if tag not in ("AK", "BO", "EN")})
     if unsupported:
-        return None, None, f"Desteklenmeyen blok(lar): {', '.join(unsupported)} → kontrol gerekli"
+        return None, None, tr("core.err_blocks", lang, blocks=", ".join(unsupported))
 
     rects: dict[str, tuple] = {}
     heel_flags: dict[str, str] = {}
@@ -108,7 +110,7 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
         face, first_toks = parse_data_line(bl[0]) if bl else (None, [])
         ext = rect_extents(bl)
         if face is None or ext is None:
-            return None, None, "Dış kontur dikdörtgen değil (pah/kertik var) → kontrol gerekli"
+            return None, None, tr("core.err_rect", lang)
         rects[face] = ext
         flag0 = first_toks[0][1].lower() if first_toks else ""
         if flag0 in ("u", "o"):
@@ -117,24 +119,24 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
             heel_flags[face] = "u" if face == "v" else "o"
 
     if "v" not in rects or "u" not in rects:
-        return None, None, "v ve u yüzey konturları bulunamadı"
+        return None, None, tr("core.err_faces", lang)
     xv0, xv1 = rects["v"][0], rects["v"][1]
     xu0, xu1 = rects["u"][0], rects["u"][1]
     if abs(xv0 - xu0) > 0.01 or abs(xv1 - xu1) > 0.01:
-        return None, None, "Kollar farklı boyda → kontrol gerekli"
+        return None, None, tr("core.err_len", lang)
 
     bd_calc, r_used, ba_calc, bd_label = bend_params(t, r_file, s)
     if ov.bd_mm is not None:
         bd = float(ov.bd_mm)
         if abs(bd) < 1e-6:
             bd = 0.0
-            bd_label = "Düşüm kapalı (BD = 0)"
+            bd_label = tr("core.bd_off", lang)
         else:
-            bd_label = "Elle girilen"
-        bd_source = "Parçaya özel"
+            bd_label = tr("core.bd_manual", lang)
+        bd_source = tr("core.src_part", lang)
     else:
         bd = bd_calc
-        bd_source = "Genel"
+        bd_source = tr("core.src_global", lang)
 
     w = round(a + b - bd, 2)
     y_bend = round(b - bd / 2.0, 2)
@@ -152,10 +154,10 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
         for l in bl:
             m = BO_RE.match(l)
             if not m:
-                return None, None, f"Delik satırı çözümlenemedi: '{l.strip()}'"
+                return None, None, tr("core.err_hole_parse", lang, line=l.strip())
             ws0, face, ws1, xs, xflag, ws2, ys, yflag, rest = m.groups()
             if face not in ("v", "u"):
-                return None, None, f"'{face}' yüzeyinde delik var → kontrol gerekli"
+                return None, None, tr("core.err_hole_face", lang, face=face)
             x, y = float(xs), float(ys)
             rest_toks = [(float(v), fl) for v, fl in NUM_RE.findall(rest)]
             d = rest_toks[0][0] if rest_toks else 0.0
@@ -203,10 +205,10 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
     if warn_indices:
         alt_safe = all(ca >= min_clear - 1e-6 for _, ca in hole_clears)
         if alt_safe:
-            warnings.append("Delik büküm bölgesinde – büküm tarafı ters olabilir, 'Delik tarafını çevir' deneyin")
+            warnings.append(tr("core.warn_hole_flip", lang))
         else:
             min_c = min(hole_clears[i][0] for i in warn_indices)
-            warnings.append(f"Delik büküm bölgesine çok yakın ({min_c:.1f} mm)")
+            warnings.append(tr("core.warn_hole_near", lang, mm=f"{min_c:.1f}"))
 
     # Başlığı düz sac olarak yeniden yaz
     nc.set(F_CODE, "  B")
@@ -296,16 +298,17 @@ def process_ka_plate(
 ) -> tuple[list[str], dict]:
     """Tekla tarafından açınımı yapılmış KA bloklu bükümlü plakayı işler."""
     ov = ov or PartOverride()
+    lang = s.language
     t = nc.getf(F_TF) or nc.getf(F_WIDTH)
     length, width = nc.getf(F_LENGTH), nc.getf(F_HEIGHT)
     eol = nc.eol
 
     if ov.bd_mm is not None:
         no_bd = abs(float(ov.bd_mm)) < 1e-6
-        bd_source = "Parçaya özel"
+        bd_source = tr("core.src_part", lang)
     else:
         no_bd = not s.apply_bend_deduction
-        bd_source = "Genel"
+        bd_source = tr("core.src_global", lang)
 
     b0 = ka_bends[0]
     axis = "X" if abs(b0.y2 - b0.y1) >= abs(b0.x2 - b0.x1) else "Y"
@@ -448,7 +451,7 @@ def process_ka_plate(
 
     warnings: list[str] = []
     if warn_indices and min_c_seen is not None:
-        warnings.append(f"Delik büküm çizgisine çok yakın ({min_c_seen:.1f} mm)")
+        warnings.append(tr("core.warn_hole_line", lang, mm=f"{min_c_seen:.1f}"))
 
     info = {
         "source": "KA",
@@ -459,7 +462,7 @@ def process_ka_plate(
         "bd_auto": bd_auto,
         "bd_zero": do_expand,
         "ka_expanded": do_expand,
-        "bd_label": "Düşüm kapalı (BD = 0)" if do_expand else "Tekla açınımı",
+        "bd_label": tr("core.bd_off", lang) if do_expand else tr("core.bd_tekla", lang),
         "bd_source": bd_source,
         "holes": holes,
         "flipped": False,

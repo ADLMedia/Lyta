@@ -40,6 +40,7 @@ from lyta.core.models import (
     PartResult,
 )
 from lyta.core.utils import fmt_mm, format_bend_label, parse_qty_int
+from lyta.i18n import t
 
 def analyze_file(path: str, s: Settings) -> PartResult:
     fname = os.path.basename(path)
@@ -67,12 +68,13 @@ def analyze_file(path: str, s: Settings) -> PartResult:
     res.material_old = nc.get(F_MATERIAL)
     code = nc.get(F_CODE).upper()
     prof = res.profile.upper()
+    lang = s.language
 
     if not ov.include:
         res.kind = KIND_SKIP
         res.thickness = nc.getf(F_TF) or nc.getf(F_WIDTH)
         res.length, res.width = nc.getf(F_LENGTH), nc.getf(F_HEIGHT)
-        res.note = "Kullanıcı tarafından hariç tutuldu"
+        res.note = t("status.excluded", lang)
         return res
 
     if eff_qty <= 0:
@@ -80,7 +82,7 @@ def analyze_file(path: str, s: Settings) -> PartResult:
         res.qty = "0"
         res.thickness = nc.getf(F_TF) or nc.getf(F_WIDTH)
         res.length, res.width = nc.getf(F_LENGTH), nc.getf(F_HEIGHT)
-        res.note = "Adet 0 — çıktı alınmayacak"
+        res.note = t("status.qty_zero", lang)
         return res
 
     plate_prefix = prof.startswith(("PL", "BL")) or (s.convert_fl and prof.startswith("FL"))
@@ -90,30 +92,30 @@ def analyze_file(path: str, s: Settings) -> PartResult:
         res.kind = KIND_BENT if ka_bends else KIND_PLATE
     elif code == "L" and prof.startswith(("BL", "PL")):
         if not s.unfold_l:
-            res.note = "Bükümlü (L) açınımı kapalı"
+            res.note = t("status.unfold_off", lang)
             return res
         res.kind = KIND_BENT
     else:
-        res.note = f"Düz sac değil (profil '{res.profile}', kod '{code}')"
+        res.note = t("status.not_plate", lang, prof=res.profile, code=code)
         return res
 
     # Profil, malzeme ve adet
     hdr_notes: list[str] = []
     if res.profile != "PL":
         nc.set(F_PROFILE, "  PL")
-        res.changes.append(f"Profil {res.profile} → PL")
+        res.changes.append(t("status.chg_profile", lang, old=res.profile))
         hdr_notes.append("PL")
 
     mat_mode = ov.material if ov.material else s.material_mode
     res.material_new = map_material(res.material_old, mat_mode)
     if res.material_new != res.material_old:
         nc.set(F_MATERIAL, f"  {res.material_new}")
-        res.changes.append(f"Malzeme {res.material_old} → {res.material_new}")
+        res.changes.append(t("status.chg_material", lang, old=res.material_old, new=res.material_new))
         hdr_notes.append(res.material_new)
 
     if ov.qty is not None and eff_qty != orig_qty:
         nc.set(F_QTY, f"  {eff_qty}")
-        res.changes.append(f"Adet {res.qty_orig or orig_qty} → {eff_qty}")
+        res.changes.append(t("status.chg_qty", lang, old=res.qty_orig or orig_qty, new=eff_qty))
         hdr_notes.append(f"x{eff_qty}")
 
     part_notes: list[str] = []
@@ -129,11 +131,11 @@ def analyze_file(path: str, s: Settings) -> PartResult:
         res.length, res.width = info["length"], info["w"]
         res.output_lines = new_lines
         ang_txt = ", ".join(format_bend_label(b.angle, style="ui") for b in info["bends"])
-        b_note = f"{len(ka_bends)} büküm ({ang_txt})"
+        b_note = t("status.ka_bends", lang, n=len(ka_bends), ang=ang_txt)
         if s.bend_section_only:
-            b_note += " · Sadece 3 görünüş kesit"
+            b_note += t("status.sec_only_tag", lang)
         elif info.get("bd_zero"):
-            b_note += " · Düşümsüz (BD=0)"
+            b_note += t("status.no_bd_tag", lang)
         res.changes.append(b_note)
         part_notes.append(b_note)
     else:
@@ -149,16 +151,23 @@ def analyze_file(path: str, s: Settings) -> PartResult:
         res.length, res.width = info["length"], info["w"]
         res.output_lines = new_lines
         if s.bend_section_only:
-            u_note = f"Sadece 3 görünüş kesit ({fmt_mm(info['a'])}×{fmt_mm(info['b'])}, 90°)"
+            u_note = t("status.l_sec_only", lang, a=fmt_mm(info["a"]), b=fmt_mm(info["b"]))
         elif abs(info["bd"]) < 1e-6:
-            u_note = f"Düşümsüz {fmt_mm(info['a'])}+{fmt_mm(info['b'])} = {fmt_mm(info['w'])} mm (BD=0)"
+            u_note = t("status.l_no_bd", lang, a=fmt_mm(info["a"]), b=fmt_mm(info["b"]), w=fmt_mm(info["w"]))
         else:
-            u_note = f"Açınım {fmt_mm(info['a'])}+{fmt_mm(info['b'])} − {info['bd']:.1f} = {fmt_mm(info['w'])} mm"
+            u_note = t(
+                "status.l_unfold",
+                lang,
+                a=fmt_mm(info["a"]),
+                b=fmt_mm(info["b"]),
+                bd=f"{info['bd']:.1f}",
+                w=fmt_mm(info["w"]),
+            )
         res.changes.append(f"{u_note} ({info['bd_label']})")
         part_notes.append(u_note)
         if info["flipped"]:
-            res.changes.append("Delik tarafı ters çevrildi")
-            part_notes.append("Ters çevrildi")
+            res.changes.append(t("part.det_hole_flipped", lang))
+            part_notes.append(t("status.flipped", lang))
 
     # Opsiyonel lazer yazısı (SI / DXF markalama) + opsiyonel büküm açısı kazıma
     mtext_si = build_mark_text(res.piece, os.path.dirname(path), s, ov, preserve_turkish=False)
@@ -179,8 +188,8 @@ def analyze_file(path: str, s: Settings) -> PartResult:
                 mark["dxf_text"] = mtext_dxf
                 res.output_lines = inject_si_block(res.output_lines, mark, nc.eol)
                 res.mark_info = mark
-                m_note = f"Yazı: {mtext_dxf or mtext_si}"
-                res.changes.append(f"Lazer yazısı: {mtext_dxf or mtext_si}")
+                m_note = t("status.mark", lang, txt=mtext_dxf or mtext_si)
+                res.changes.append(m_note)
                 part_notes.append(m_note)
 
         if s.bend_mark_angle and res.bend_info and bends_geo and s.bend_line != "NONE":
@@ -189,14 +198,14 @@ def analyze_file(path: str, s: Settings) -> PartResult:
                 res.bend_info["angle_marks"] = ang_marks
                 for am in ang_marks:
                     res.output_lines = inject_si_block(res.output_lines, am, nc.eol)
-                res.changes.append("Büküm açısı markalandı")
-                part_notes.append("Açı markalı")
+                res.changes.append(t("status.angle_marked", lang))
+                part_notes.append(t("status.angle_marked", lang))
 
     res.needs_write = bool(res.changes)
     note_parts = list(part_notes)
     if hdr_notes:
         note_parts.append(" · ".join(hdr_notes) if part_notes else " | ".join(res.changes))
-    res.note = "  ·  ".join(note_parts) if note_parts else "Zaten uyumlu"
+    res.note = "  ·  ".join(note_parts) if note_parts else t("status.already_ok", lang)
     if res.warnings:
         res.note = f"{res.warnings[0]}  |  {res.note}"
     return res

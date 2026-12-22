@@ -103,6 +103,7 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
         span_a = _scan_poly_span_x(outer_pts, y0 + eps, (x0, x1))  # Alt kenar
         span_b = _scan_poly_span_x(outer_pts, y1 - eps, (x0, x1))  # Üst kenar
         name_a, name_b = "Alt kenar", "Üst kenar"
+        key_a, key_b = "bot", "top"
     else:
         axis = "Y"
         bend_len = round(pw, 2)
@@ -112,14 +113,16 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
         span_a = _scan_poly_span_y(outer_pts, x0 + eps, (y0, y1))  # Sol kenar
         span_b = _scan_poly_span_y(outer_pts, x1 - eps, (y0, y1))  # Sağ kenar
         name_a, name_b = "Sol kenar", "Sağ kenar"
+        key_a, key_b = "left", "right"
 
     is_tapered = (abs(span_a[0] - span_b[0]) > 0.5) or (abs(span_a[1] - span_b[1]) > 0.5)
 
-    def _make_chain(lo: float, hi: float, coords: list[float], lbl: str) -> dict:
+    def _make_chain(lo: float, hi: float, coords: list[float], lbl: str, ekey: str) -> dict:
         pts = [lo] + coords + [hi]
         segs = [round(max(0.0, pts[i + 1] - pts[i]), 2) for i in range(len(pts) - 1)]
         return {
             "label": lbl,
+            "edge_key": ekey,
             "start": round(lo, 2),
             "end": round(hi, 2),
             "total": round(hi - lo, 2),
@@ -127,8 +130,8 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
             "segments": segs,
         }
 
-    chain_a = _make_chain(span_a[0], span_a[1], b_coords, name_a)
-    chain_b = _make_chain(span_b[0], span_b[1], b_coords, name_b)
+    chain_a = _make_chain(span_a[0], span_a[1], b_coords, name_a, key_a)
+    chain_b = _make_chain(span_b[0], span_b[1], b_coords, name_b, key_b)
     if chain_b["total"] >= chain_a["total"]:
         primary_chain, secondary_chain = chain_b, (chain_a if is_tapered else None)
     else:

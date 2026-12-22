@@ -53,7 +53,13 @@ def format_angle_val(angle: float) -> str:
 
 
 def format_bend_label(
-    angle: float, *, style: str = "ui", radius: float = 0.0, index: int | None = None
+    angle: float,
+    *,
+    style: str = "ui",
+    radius: float = 0.0,
+    index: int | None = None,
+    up_word: str = "yukarı",
+    down_word: str = "aşağı",
 ) -> str:
     """Büküm açısı ve yönü için arayüz, DXF veya lazer markalama etiketi üretir."""
     up = angle >= 0
@@ -63,7 +69,7 @@ def format_bend_label(
     r_dxf = f" R={r_val}" if r_val else ""
     if style == "ui_long":
         r_ui = f", r={r_val}" if r_val else ""
-        return f"{'↑' if up else '↓'} {val}° ({'yukarı' if up else 'aşağı'}){r_ui}"
+        return f"{'↑' if up else '↓'} {val}° ({up_word if up else down_word}){r_ui}"
     if style == "dxf":
         return f"{prefix}{'YUKARI' if up else 'ASAGI'} {val}°{r_dxf}"
     if style == "mark":
