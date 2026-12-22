@@ -2,6 +2,16 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.2.3] - 2026-12-22
+
+### İngilizce ve Almanca Kullanım
+- **DXF ve lazer yazıları:** Büküm yönü, `BÜKÜM BOYU`, toplam ölçüler ve abkant büküm tablosu seçili dilde yazılır.
+- **Dosya ve klasör adları:** İngilizcede `all_cuts.dxf`, `part_list.csv`, `press_brake_bend_sheet.pdf`, `Bent\`; Almancada `alle_zuschnitte.dxf`, `stueckliste.csv`, `abkant_biegeplan.pdf`, `Kantteile\` kullanılır. CSV sütun başlıkları da çevrilir. Türkçedeki adlar değişmedi.
+- **Pencereler ve menüler:** Dönüştürme özeti, onay ve uyarı pencereleri, sağ tık menüsü, ipuçları ve işlem kaydı çevrildi.
+
+### Düzeltmeler
+- Dönüştürme özeti kesim katmanını her zaman `CUT`, kağıdı her zaman A4 gösteriyordu; artık ayarlardaki katmanı ve standarda göre A4 / Letter bilgisini gösterir.
+
 ## [1.2.2] - 2026-12-22
 
 ### Arayüz (i18n) ve PDF Föy Düzeltmeleri

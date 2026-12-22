@@ -15,6 +15,7 @@ from lyta.core.utils import (
     format_bend_label,
     sanitize_mark_text,
 )
+from lyta.i18n import t as tr
 
 # Tek çizgili vektör font (x in [0, 0.50], y in [0, 1.00], advance = 0.62)
 STICK_FONT: dict[str, list[list[tuple[float, float]]]] = {
@@ -359,6 +360,7 @@ def place_bend_angle_marks(
     holes: list[Hole],
     bends: list[BendLine],
     pref_height: float,
+    lang: str | None = None,
 ) -> list[dict]:
     """Her büküm çizgisinin yanına markalama katmanı için büküm açısı yazısı konumu hesaplar."""
     if not outer_pts or not bends:
@@ -377,7 +379,9 @@ def place_bend_angle_marks(
     ]
     out: list[dict] = []
     for idx, b in enumerate(bends, 1):
-        dxf_txt = format_bend_label(b.angle, style="mark")
+        dxf_txt = format_bend_label(
+            b.angle, style="mark", up_word=tr("mark.up", lang), down_word=tr("mark.down", lang)
+        )
         si_txt = dxf_txt.replace("°", "")
         b_len = math.hypot(b.x2 - b.x1, b.y2 - b.y1)
         if b_len < 20.0:

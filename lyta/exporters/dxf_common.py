@@ -134,18 +134,18 @@ def extract_plate_dxf_geometry(
                     holes.append(hl)
     return outer, inner, holes
 
-def dxf_thickness_folder(thickness: float) -> str:
+def dxf_thickness_folder(thickness: float, lang: str | None = None) -> str:
     """Kalınlık değerine göre DXF alt klasör adını döner (örn. '8mm', '12.5mm')."""
     if thickness and thickness > 0:
         return f"{fmt_thk(thickness)}mm"
-    return "Diger"
+    return t("out.folder_other", lang)
 
 
-def dxf_category_folder(res: PartResult) -> str:
+def dxf_category_folder(res: PartResult, lang: str | None = None) -> str:
     """Parçanın DXF kategori klasörünü döner: bükümlüler ayrı 'Bukumlu', düz saclar '8mm'/'10mm'."""
     if res.kind == KIND_BENT:
-        return "Bukumlu"
-    return dxf_thickness_folder(res.thickness)
+        return t("out.folder_bent", lang)
+    return dxf_thickness_folder(res.thickness, lang)
 
 
 def build_dxf_filename(

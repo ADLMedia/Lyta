@@ -71,9 +71,9 @@ def format_bend_label(
         r_ui = f", r={r_val}" if r_val else ""
         return f"{'↑' if up else '↓'} {val}° ({up_word if up else down_word}){r_ui}"
     if style == "dxf":
-        return f"{prefix}{'YUKARI' if up else 'ASAGI'} {val}°{r_dxf}"
+        return f"{prefix}{up_word if up else down_word} {val}°{r_dxf}"
     if style == "mark":
-        return f"{'YUKARI' if up else 'ASAGI'} {val}°"
+        return f"{up_word if up else down_word} {val}°"
     return f"{prefix}{'↑' if up else '↓'} {val}°"
 
 def parse_qty_int(raw: str, default: int = 1) -> int:

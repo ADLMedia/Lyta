@@ -130,6 +130,7 @@ class ConvertSummaryDialog(QDialog):
         csv_path: str | None = None,
         pdf_path: str | None = None,
         pdf_pages: int = 0,
+        paper: str = "A4",
         overview_path: str | None = None,
     ):
         super().__init__(parent)
@@ -164,7 +165,7 @@ class ConvertSummaryDialog(QDialog):
 
         tbox = QVBoxLayout()
         tbox.setSpacing(1)
-        t_lbl = QLabel("Dönüştürme hatalarla tamamlandı" if has_err else "Dönüştürme tamamlandı")
+        t_lbl = QLabel(t("dlg.summary_err" if has_err else "dlg.summary_title"))
         t_lbl.setStyleSheet("color:#ffffff; font-size:11.5pt; font-weight:600;")
         s_lbl = QLabel(APP_NAME)
         s_lbl.setStyleSheet("color:#a9b4c8; font-size:8.5pt;")
@@ -184,10 +185,10 @@ class ConvertSummaryDialog(QDialog):
         mrow = QHBoxLayout()
         mrow.setSpacing(10)
         metrics = [
-            ("Yazılan", str(ok), C["ok"], f"{plate_cnt} düz sac · {bent_cnt} bükümlü"),
-            ("Hatalı", str(err), C["error"] if err else C["muted"], ""),
-            ("Kontrol", str(manual_cnt), C["manual"] if manual_cnt else C["muted"], ""),
-            ("Atlanan", str(skip_cnt), C["muted"], ""),
+            (t("dlg.m_written"), str(ok), C["ok"], t("dlg.m_sub", plate=plate_cnt, bent=bent_cnt)),
+            (t("dlg.m_failed"), str(err), C["error"] if err else C["muted"], ""),
+            (t("dlg.m_manual"), str(manual_cnt), C["manual"] if manual_cnt else C["muted"], ""),
+            (t("dlg.m_skipped"), str(skip_cnt), C["muted"], ""),
         ]
         for label, val, mcol, sub_txt in metrics:
             mc, ml, _ = card()
@@ -212,11 +213,11 @@ class ConvertSummaryDialog(QDialog):
         ol.setContentsMargins(14, 10, 14, 10)
         ol.setSpacing(3)
         if fmt_label:
-            fl_lbl = QLabel(f"Format: <b>{fmt_label}</b>")
+            fl_lbl = QLabel(f"{t('dlg.format')}: <b>{fmt_label}</b>")
             fl_lbl.setStyleSheet(f"color:{C['text']}; font-size:9pt;")
             ol.addWidget(fl_lbl)
         if out_dir:
-            ot = QLabel("Çıktı klasörü")
+            ot = QLabel(t("dlg.out_folder"))
             ot.setStyleSheet(f"color:{C['muted']}; font-size:8.5pt; font-weight:600;")
             ov = QLabel(out_dir)
             ov.setWordWrap(True)
@@ -225,23 +226,23 @@ class ConvertSummaryDialog(QDialog):
             ol.addWidget(ot)
             ol.addWidget(ov)
         else:
-            ot = QLabel("Kaynak klasörüne yazıldı")
+            ot = QLabel(t("dlg.out_source"))
             ot.setStyleSheet(f"color:{C['text']}; font-size:9.5pt; font-weight:600;")
             ol.addWidget(ot)
             if backup:
-                ob = QLabel("NC1 üzerine yazılırken .bak yedek dosyaları oluşturuldu")
+                ob = QLabel(t("dlg.out_backup"))
                 ob.setStyleSheet(f"color:{C['muted']}; font-size:8.5pt;")
                 ol.addWidget(ob)
         if csv_path:
-            oc_lbl = QLabel(f"Parça listesi: {os.path.basename(csv_path)}")
+            oc_lbl = QLabel(t("dlg.out_csv", name=os.path.basename(csv_path)))
             oc_lbl.setStyleSheet(f"color:{C['plate']}; font-size:8.5pt; font-weight:600;")
             ol.addWidget(oc_lbl)
         if overview_path:
-            ov_lbl = QLabel(f"Tüm kesimler DXF: {os.path.basename(overview_path)} (1:1 ölçek · kategorili)")
+            ov_lbl = QLabel(t("dlg.out_overview", name=os.path.basename(overview_path)))
             ov_lbl.setStyleSheet(f"color:{C['accent']}; font-size:8.5pt; font-weight:600;")
             ol.addWidget(ov_lbl)
         if pdf_path:
-            op_lbl = QLabel(f"Abkant büküm föyü: {os.path.basename(pdf_path)} ({pdf_pages} sayfa · A4)")
+            op_lbl = QLabel(t("dlg.out_pdf", name=os.path.basename(pdf_path), n=pdf_pages, paper=paper))
             op_lbl.setStyleSheet(f"color:{C['bent']}; font-size:8.5pt; font-weight:600;")
             ol.addWidget(op_lbl)
         bl.addWidget(oc)
@@ -254,22 +255,22 @@ class ConvertSummaryDialog(QDialog):
         fl.setContentsMargins(16, 10, 16, 10)
         fl.setSpacing(8)
         if out_dir or csv_path or pdf_path or overview_path:
-            btn_open = QPushButton("Çıktı klasörünü aç")
+            btn_open = QPushButton(t("dlg.open_folder"))
             btn_open.setCursor(Qt.PointingHandCursor)
             btn_open.clicked.connect(self._on_open)
             fl.addWidget(btn_open)
         if overview_path:
-            btn_ov = QPushButton("Özet DXF'i aç")
+            btn_ov = QPushButton(t("dlg.open_overview"))
             btn_ov.setCursor(Qt.PointingHandCursor)
             btn_ov.clicked.connect(self._on_open_overview)
             fl.addWidget(btn_ov)
         if pdf_path:
-            btn_pdf = QPushButton("Abkant PDF'i aç")
+            btn_pdf = QPushButton(t("dlg.open_pdf"))
             btn_pdf.setCursor(Qt.PointingHandCursor)
             btn_pdf.clicked.connect(self._on_open_pdf)
             fl.addWidget(btn_pdf)
         fl.addStretch(1)
-        btn_ok = QPushButton("Tamam")
+        btn_ok = QPushButton(t("dlg.ok"))
         btn_ok.setObjectName("Primary")
         btn_ok.setCursor(Qt.PointingHandCursor)
         btn_ok.setDefault(True)
@@ -302,7 +303,7 @@ def ask_confirm(
     parent: QWidget | None,
     title: str,
     message: str,
-    yes_text: str = "Devam et",
-    no_text: str = "Vazgeç",
+    yes_text: str | None = None,
+    no_text: str | None = None,
 ) -> bool:
-    return LytaDialog(parent, title, message, kind="warn", yes_text=yes_text, no_text=no_text).exec() == QDialog.Accepted
+    return LytaDialog(parent, title, message, kind="warn", yes_text=yes_text, no_text=no_text or t("dlg.cancel")).exec() == QDialog.Accepted

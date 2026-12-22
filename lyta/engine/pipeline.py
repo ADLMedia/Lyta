@@ -27,11 +27,19 @@ from lyta.exporters.dxf_common import build_dxf_filename, dxf_category_folder
 from lyta.exporters.dxf_overview import export_overview_dxf
 from lyta.exporters.dxf_part import export_dxf
 from lyta.exporters.nc1 import write_nc1
+from lyta.i18n import t as tr
 
 ProgressCallback = Callable[
     [int, int, PartResult, list[str] | None, Exception | None], None
 ]
 LogCallback = Callable[[str], None]
+
+
+def default_output_folder(fmt: str, lang: str) -> str:
+    """Çıktı klasörü seçilmediğinde kaynak klasörün altında açılan klasörün adı."""
+    if fmt == "BOTH":
+        return tr("out.folder_both", lang)
+    return "Lyta_NC1" if fmt == "NC1" else "Lyta_DXF"
 
 
 def write_outputs(
@@ -47,7 +55,7 @@ def write_outputs(
     if fmt == "NC1":
         if skip_nc1_for_bent:
             dxf_base = out_dir or os.path.join(os.path.dirname(res.path), "Lyta_DXF")
-            sub = dxf_category_folder(res) if s.dxf_group_by_thickness else ""
+            sub = dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
             dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
             dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
             written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
@@ -55,7 +63,7 @@ def write_outputs(
             written.append(write_nc1(res, s, out_dir))
     elif fmt == "DXF":
         dxf_base = out_dir or os.path.join(os.path.dirname(res.path), "Lyta_DXF")
-        sub = dxf_category_folder(res) if s.dxf_group_by_thickness else ""
+        sub = dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
         dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
         dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
         written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
@@ -69,7 +77,7 @@ def write_outputs(
             if not skip_nc1_for_bent:
                 written.append(write_nc1(res, s, None))
             dxf_base = os.path.join(os.path.dirname(res.path), "Lyta_DXF")
-        sub = dxf_category_folder(res) if s.dxf_group_by_thickness else ""
+        sub = dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
         dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
         dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
         written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
@@ -107,8 +115,7 @@ class LytaEngine:
         src = (source_dir or "").strip()
         if not src:
             return None
-        sub_dir = "Lyta_DXF" if fmt == "DXF" else ("Lyta_Cikti" if fmt == "BOTH" else "Lyta_NC1")
-        return os.path.join(src, sub_dir)
+        return os.path.join(src, default_output_folder(fmt, s.language))
 
     @staticmethod
     def count_kinds(results: list[PartResult]) -> dict[str, int]:
@@ -128,6 +135,7 @@ class LytaEngine:
     ) -> ConversionReport:
         """Analiz edilmiş parçaları seçili formatlara dönüştürür ve özet rapor döner."""
         s = self.settings
+        lang = s.language
         fmt = s.output_format if s.output_format in ("DXF", "NC1", "BOTH") else "DXF"
         todo = [r for r in results if r.kind in (KIND_PLATE, KIND_BENT)]
         counts = self.count_kinds(results)
@@ -154,7 +162,7 @@ class LytaEngine:
             if on_log is not None:
                 on_log(msg)
 
-        _log(f"Dönüştürme başladı [{fmt}] → {output_dir or 'kaynak klasörü'}")
+        _log(tr("log.started", lang, fmt=fmt, target=output_dir or tr("log.source_folder", lang)))
 
         used_dxf_names: set[str] = set()
         csv_rows: list[dict] = []
@@ -167,11 +175,17 @@ class LytaEngine:
                     if tp.lower().endswith(".dxf"):
                         bends_list = (r.bend_info or {}).get("bends") or []
                         bends_csv = "; ".join(
-                            format_bend_label(b.angle, style="dxf", radius=b.radius)
+                            format_bend_label(
+                                b.angle,
+                                style="dxf",
+                                radius=b.radius,
+                                up_word=tr("dxf.up", lang),
+                                down_word=tr("dxf.down", lang),
+                            )
                             for b in bends_list
                         )
                         csv_dosya = (
-                            os.path.join(dxf_category_folder(r), os.path.basename(tp))
+                            os.path.join(dxf_category_folder(r, lang), os.path.basename(tp))
                             if s.dxf_group_by_thickness
                             else os.path.basename(tp)
                         )
@@ -203,19 +217,19 @@ class LytaEngine:
                 report.overview_path = export_overview_dxf(
                     todo,
                     s,
-                    os.path.join(dxf_root_dir, "tum_kesimler.dxf"),
+                    os.path.join(dxf_root_dir, tr("out.file_overview", lang)),
                     project_name=proj,
                 )
-                _log(f"  ✓ Tüm kesimler özet DXF yazıldı: {report.overview_path}")
+                _log(tr("log.written", lang, path=report.overview_path))
             except Exception as ex:
-                _log(f"  ✗ tum_kesimler.dxf yazılamadı: {ex}")
+                _log(tr("log.write_failed", lang, name=tr("out.file_overview", lang), err=ex))
 
         if fmt in ("DXF", "BOTH") and s.dxf_export_csv and csv_rows:
             try:
-                report.csv_path = write_part_list_csv(csv_rows, dxf_root_dir)
-                _log(f"  ✓ Parça listesi yazıldı: {report.csv_path}")
+                report.csv_path = write_part_list_csv(csv_rows, dxf_root_dir, lang)
+                _log(tr("log.written", lang, path=report.csv_path))
             except Exception as ex:
-                _log(f"  ✗ parca_listesi.csv yazılamadı: {ex}")
+                _log(tr("log.write_failed", lang, name=tr("out.file_csv", lang), err=ex))
 
         bent_todo = [r for r in todo if r.kind == KIND_BENT and r.bend_info]
         if s.export_bend_pdf and bent_todo:
@@ -229,16 +243,16 @@ class LytaEngine:
                 std = resolve_standard(s.drawing_standard, s.language)
                 report.pdf_path = export_bend_pdf(
                     bent_todo,
-                    os.path.join(pdf_dir, "abkant_bukum_foyu.pdf"),
+                    os.path.join(pdf_dir, tr("out.file_bend_pdf", lang)),
                     project_name=proj,
                     dim_mode=s.section_dim_mode,
                     lang=s.language,
                     standard=std.code,
                 )
                 report.pdf_pages = len(bent_todo)
-                _log(f"  ✓ Abkant büküm föyü PDF yazıldı ({report.pdf_pages} sayfa): {report.pdf_path}")
+                _log(tr("log.written", lang, path=report.pdf_path))
             except Exception as ex:
-                _log(f"  ✗ abkant_bukum_foyu.pdf yazılamadı: {ex}")
+                _log(tr("log.write_failed", lang, name=tr("out.file_bend_pdf", lang), err=ex))
 
-        _log(f"Tamamlandı: {report.ok} parça yazıldı, {report.err} hata.")
+        _log(tr("log.done", lang, ok=report.ok, err=report.err))
         return report
