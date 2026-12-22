@@ -51,9 +51,27 @@ jobs:
           "$hash  Lyta.exe" | Out-File -FilePath "dist\Lyta.exe.sha256" -Encoding ascii -NoNewline
           Get-Item "dist\Lyta.exe", "dist\Lyta.exe.sha256" | Format-Table Name, Length
 
+      - name: Extract release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          @'
+          import os, re, pathlib
+          tag = os.environ["GITHUB_REF_NAME"]
+          ver = tag.lstrip("vV")
+          cl = pathlib.Path("docs/CHANGELOG.md").read_text(encoding="utf-8")
+          m = re.search(rf"^## \[{re.escape(ver)}\].*?(?=^## \[|\Z)", cl, re.M | re.S)
+          notes = m.group(0).strip() if m else f"Release {tag}"
+          sha = pathlib.Path("dist/Lyta.exe.sha256").read_text(encoding="ascii").strip()
+          fence = chr(96) * 3
+          body = f"{notes}\n\n### Portable Windows SHA256\n{fence}\n{sha}\n{fence}\n"
+          pathlib.Path("dist/release_notes.md").write_text(body, encoding="utf-8")
+          '@ | python -
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: Lyta Nest Converter ${{ github.ref_name }}
+          body_path: dist/release_notes.md
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
