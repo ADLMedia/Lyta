@@ -278,6 +278,62 @@ class EnginePipelineTests(unittest.TestCase):
             self.assertEqual(report.ok, 2)
             self.assertNotIn(str(files["flat"]), report.written)
 
+    def test_outputs_follow_selected_language(self) -> None:
+        """EN / DE çıktılarında Türkçe kalmamalı; TR dosya adları değişmemeli."""
+        import csv
+        import re as _re
+
+        names = {
+            "tr": ("tum_kesimler.dxf", "parca_listesi.csv", "Bukumlu", "Poz"),
+            "en": ("all_cuts.dxf", "part_list.csv", "Bent", "Part mark"),
+            "de": ("alle_zuschnitte.dxf", "stueckliste.csv", "Kantteile", "Position"),
+        }
+        turkish = _re.compile(
+            r"[ğĞışŞİçÇ]|YUKARI|ASAGI|TOPLAM|Kenardan|ADET|POZ\\b|parça|yazıldı|Tamamland|kaynak"
+        )
+        for lang, (overview, part_list, bent_dir, first_col) in names.items():
+            for section_only in (False, True):
+                with self.subTest(lang=lang, section_only=section_only), tempfile.TemporaryDirectory() as td:
+                    src_dir = pathlib.Path(td) / "DSTV"
+                    out_dir = pathlib.Path(td) / "Out"
+                    src_dir.mkdir()
+                    self._write_fixtures(src_dir)
+                    s = Settings(
+                        language=lang,
+                        output_format="DXF",
+                        dxf_group_by_thickness=True,
+                        dxf_export_overview=True,
+                        dxf_export_csv=True,
+                        export_bend_pdf=False,
+                        bend_section_only=section_only,
+                        mark_enabled=True,
+                        bend_mark_angle=True,
+                    )
+                    engine = LytaEngine(s)
+                    parts = engine.analyze_directory(str(src_dir))
+                    log: list[str] = []
+                    report = engine.convert(parts, str(src_dir), str(out_dir), on_log=log.append)
+                    self.assertEqual(report.err, 0)
+                    self.assertEqual(os.path.basename(report.overview_path), overview)
+                    self.assertEqual(os.path.basename(report.csv_path), part_list)
+                    self.assertTrue((out_dir / bent_dir).is_dir())
+                    with open(report.csv_path, encoding="utf-8-sig", newline="") as f:
+                        rows = list(csv.reader(f))
+                    self.assertEqual(rows[0][0], first_col)
+
+                    texts = [cell for row in rows for cell in row]
+                    texts += [line.replace(td, "") for line in log]
+                    for dxf in out_dir.rglob("*.dxf"):
+                        for e in ezdxf.readfile(str(dxf)).modelspace().query("TEXT"):
+                            texts.append(
+                                _re.sub(r"\\U\+([0-9A-Fa-f]{4})", lambda m: chr(int(m.group(1), 16)), e.dxf.text)
+                            )
+                    leftovers = sorted({x for x in texts if turkish.search(x)})
+                    if lang == "tr":
+                        self.assertTrue(leftovers)
+                    else:
+                        self.assertEqual(leftovers, [])
+
     def test_bend_pdf_export_offscreen(self) -> None:
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
         from PySide6.QtWidgets import QApplication

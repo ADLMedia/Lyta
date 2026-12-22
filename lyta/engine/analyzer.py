@@ -48,11 +48,11 @@ def analyze_file(path: str, s: Settings) -> PartResult:
     try:
         nc = Nc1(path)
     except Exception as ex:
-        return PartResult(fname, path, KIND_ERROR, note=f"Okunamadı: {ex}", override=ov)
+        return PartResult(fname, path, KIND_ERROR, note=t("err.unreadable", s.language, err=ex), override=ov)
 
     res = PartResult(fname, path, KIND_SKIP, encoding=nc.encoding, override=ov)
     if not nc.valid:
-        res.note = "Geçerli DSTV başlığı yok"
+        res.note = t("err.no_header", s.language)
         return res
 
     res.piece = nc.get(F_PIECE)
@@ -193,7 +193,7 @@ def analyze_file(path: str, s: Settings) -> PartResult:
                 part_notes.append(m_note)
 
         if s.bend_mark_angle and res.bend_info and bends_geo and s.bend_line != "NONE":
-            ang_marks = place_bend_angle_marks(outer_pts, holes_geo, bends_geo, s.mark_height)
+            ang_marks = place_bend_angle_marks(outer_pts, holes_geo, bends_geo, s.mark_height, lang)
             if ang_marks:
                 res.bend_info["angle_marks"] = ang_marks
                 for am in ang_marks:

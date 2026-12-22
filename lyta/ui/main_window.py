@@ -48,9 +48,10 @@ from PySide6.QtWidgets import (
 
 from lyta import APP_NAME, APP_SHORT, APP_VERSION, core
 from lyta.engine import LytaEngine
+from lyta.engine.pipeline import default_output_folder
 from lyta.i18n import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, set_language, t
 from lyta.ui.dialogs import ConvertSummaryDialog, ask_confirm, show_info, show_warn
-from lyta.ui.theme import C, KIND_META, app_icon, apply_light_palette, build_qss
+from lyta.ui.theme import C, KIND_COLORS, app_icon, apply_light_palette, build_qss
 from lyta.ui.widgets import COLS, QTY_COL, NumItem, PartPreview, QtyDelegate, StatChip, card, hint
 
 DEFAULT_DIRS: list[str] = []
@@ -115,7 +116,7 @@ class MainWindow(QMainWindow):
             self.analyze()
         else:
             self._show_preview([])
-            self.log("Başlamak için kaynak NC1 klasörünü seçin.")
+            self.log(t("log.start_hint", self.s.language))
 
     # ------------------------------------------------------------- header
     def _build_header(self) -> QWidget:
@@ -887,6 +888,8 @@ class MainWindow(QMainWindow):
         # Part tab
         self.btn_sec_outer.setText(t("part.outer_dim", lang))
         self.btn_sec_inner.setText(t("part.inner_dim", lang))
+        for btn in (self.btn_sec_outer, self.btn_sec_inner):
+            btn.setToolTip(t("part.sec_dim_tooltip", lang))
         self.pv_warn_badge.setText(t("part.warn_badge", lang))
         self.ov_title.setText(t("part.override_title", lang))
         self.ov_include.setText(t("part.override_include", lang))
@@ -1288,7 +1291,7 @@ class MainWindow(QMainWindow):
                 self.lbl_dxf_name_example.setText(t("set.dxf_example_flat", lang, ex=ex_name))
             self.lbl_dxf_name_example.setEnabled(has_dxf)
 
-        sub_dir = "Lyta_DXF" if fmt == "DXF" else ("Lyta_Cikti" if fmt == "BOTH" else "Lyta_NC1")
+        sub_dir = default_output_folder(fmt, self.s.language)
         self.out_edit.setPlaceholderText(t("footer.auto_placeholder", lang, sub=sub_dir))
         self.out_edit.setEnabled(sep)
         self.btn_out.setEnabled(sep)
@@ -1317,7 +1320,7 @@ class MainWindow(QMainWindow):
         src = self.src_edit.text().strip()
         if not src:
             return None
-        sub_dir = "Lyta_DXF" if fmt == "DXF" else ("Lyta_Cikti" if fmt == "BOTH" else "Lyta_NC1")
+        sub_dir = default_output_folder(fmt, self.s.language)
         return os.path.join(src, sub_dir)
 
     # ------------------------------------------------------------- actions
@@ -1325,14 +1328,14 @@ class MainWindow(QMainWindow):
         start = self.src_edit.text().strip()
         if not os.path.isdir(start):
             start = next((d for d in DEFAULT_DIRS if os.path.isdir(d)), os.path.expanduser("~"))
-        d = QFileDialog.getExistingDirectory(self, "Kaynak NC1 klasörünü seçin", start)
+        d = QFileDialog.getExistingDirectory(self, t("dlg.pick_source", self.s.language), start)
         if d:
             self.src_edit.setText(os.path.normpath(d))
             self.analyze()
 
     def browse_output(self):
         start = self._output_dir() or self.src_edit.text().strip()
-        d = QFileDialog.getExistingDirectory(self, "Çıktı klasörünü seçin", start)
+        d = QFileDialog.getExistingDirectory(self, t("dlg.pick_output", self.s.language), start)
         if d:
             self.out_edit.setText(os.path.normpath(d))
             self._on_setting_changed()
@@ -1341,7 +1344,11 @@ class MainWindow(QMainWindow):
         if path and os.path.isdir(path):
             os.startfile(path)
         else:
-            show_info(self, "Klasör bulunamadı", f"Klasör henüz mevcut değil:\n{path}")
+            show_info(
+                self,
+                t("dlg.folder_missing_title", self.s.language),
+                t("dlg.folder_missing_msg", self.s.language, path=path),
+            )
 
     def analyze(self, keep_selection: bool = False):
         folder = self.src_edit.text().strip()
@@ -1352,7 +1359,7 @@ class MainWindow(QMainWindow):
         if not os.path.isdir(folder):
             self._fill_table()
             if folder:
-                self.log(f"Geçersiz klasör: {folder}")
+                self.log(t("log.bad_folder", self.s.language, path=folder))
             return
         self.s.last_source_dir = folder
         files = core.list_nc1(folder)
@@ -1369,23 +1376,30 @@ class MainWindow(QMainWindow):
         self._update_mark_controls()
         counts = self._counts()
         warn_cnt = sum(1 for r in self.results if r.warnings)
-        self.log(
-            f"Analiz: {folder}  ·  {len(files)} dosya  ·  {counts[core.KIND_PLATE]} düz sac  ·  "
-            f"{counts[core.KIND_BENT]} bükümlü  ·  {warn_cnt} uyarı  ·  "
-            f"{counts[core.KIND_MANUAL]} kontrol gerekli  ·  {counts[core.KIND_SKIP]} atlanacak"
-        )
+        self.log(t(
+            "log.scan",
+            self.s.language,
+            path=folder,
+            n=len(files),
+            plate=counts[core.KIND_PLATE],
+            bent=counts[core.KIND_BENT],
+            warn=warn_cnt,
+            manual=counts[core.KIND_MANUAL],
+            skip=counts[core.KIND_SKIP],
+        ))
 
     def _counts(self) -> dict:
-        d = {k: 0 for k in KIND_META}
+        d = {k: 0 for k in KIND_COLORS}
         for r in self.results:
             d[r.kind] += 1
         return d
 
 
     def convert(self):
+        lang = self.s.language
         todo = [r for r in self.results if r.kind in (core.KIND_PLATE, core.KIND_BENT)]
         if not todo:
-            show_info(self, "Dönüştürme", "Dönüştürülecek parça bulunamadı.")
+            show_info(self, t("dlg.no_parts_title", lang), t("dlg.no_parts_msg", lang))
             return
         out_dir = self._output_dir()
         self._read_settings_from_ui()
@@ -1394,14 +1408,14 @@ class MainWindow(QMainWindow):
         if out_dir is None and fmt in ("NC1", "BOTH"):
             changed = sum(1 for r in todo if r.needs_write)
             if not ask_confirm(
-                self, "Kaynak dosyaların üzerine yaz",
-                f"{changed} kaynak NC1 dosyasının üzerine yazılacak"
-                f"{' (.bak yedeği alınarak)' if self.s.backup else ' (yedeksiz)'}.\nDevam edilsin mi?",
-                yes_text="Üzerine yaz",
+                self,
+                t("dlg.overwrite_title", lang),
+                t("dlg.overwrite_backup" if self.s.backup else "dlg.overwrite_nobackup", lang, n=changed),
+                yes_text=t("dlg.overwrite_yes", lang),
             ):
                 return
         elif out_dir is not None and fmt in ("NC1", "BOTH") and os.path.abspath(out_dir) == os.path.abspath(src_dir):
-            show_warn(self, "Geçersiz çıktı klasörü", "Çıktı klasörü kaynak klasörle aynı olamaz.")
+            show_warn(self, t("dlg.invalid_out_title", lang), t("dlg.invalid_out_msg", lang))
             return
 
         self.s.save()
@@ -1411,8 +1425,8 @@ class MainWindow(QMainWindow):
         self.progress.setMaximum(len(todo))
 
         fmt_names = {
-            "DXF": f"DXF (R2000 · Kesim: CUT · Markalama: {self.s.dxf_mark_layer})",
-            "BOTH": f"NC1 + DXF (Kesim: CUT · Markalama: {self.s.dxf_mark_layer})",
+            "DXF": t("dlg.fmt_detail", lang, fmt="DXF R2000", cut=self.s.dxf_cut_layer, mark=self.s.dxf_mark_layer),
+            "BOTH": t("dlg.fmt_detail", lang, fmt="NC1 + DXF", cut=self.s.dxf_cut_layer, mark=self.s.dxf_mark_layer),
             "NC1": "NC1 (DSTV)",
         }
 
@@ -1437,9 +1451,9 @@ class MainWindow(QMainWindow):
         open_folder = out_dir or src_dir
         out_notes: list[str] = []
         if out_dir and fmt == "BOTH":
-            out_notes.append("DXF\\ ve NC1\\")
+            out_notes.append(t("dlg.note_both", lang))
         if fmt in ("DXF", "BOTH") and self.s.dxf_group_by_thickness:
-            out_notes.append("kalınlık ve Bukumlu\\ alt klasörlerinde")
+            out_notes.append(t("dlg.note_group", lang, bent=t("out.folder_bent", lang)))
         shown_out = f"{out_dir}  ({', '.join(out_notes)})" if (out_dir and out_notes) else out_dir
         dlg = ConvertSummaryDialog(
             self,
@@ -1455,6 +1469,7 @@ class MainWindow(QMainWindow):
             csv_path=report.csv_path,
             pdf_path=report.pdf_path,
             pdf_pages=report.pdf_pages,
+            paper=core.resolve_standard(self.s.drawing_standard, lang).paper_size,
             overview_path=report.overview_path,
         )
         dlg.exec()
@@ -1473,19 +1488,19 @@ class MainWindow(QMainWindow):
         bold = QFont("Segoe UI", 9)
         bold.setBold(True)
         for row, r in enumerate(self.results):
-            _, color = KIND_META[r.kind]
+            color = KIND_COLORS[r.kind]
             kind_txt = t(f"kind.{r.kind}", self.s.language)
             status = self.written.get(r.path)
             if status == "HATA":
-                st_txt, st_col, st_tip = "✗", C["error"], "Yazma hatası"
+                st_txt, st_col, st_tip = "✗", C["error"], t("tip.write_error", self.s.language)
             elif status:
-                st_txt, st_col, st_tip = "✓", C["ok"], "Yazıldı"
+                st_txt, st_col, st_tip = "✓", C["ok"], t("tip.written", self.s.language)
             elif r.warnings:
                 st_txt, st_col, st_tip = "⚠", C["warn"], r.warnings[0]
             elif not r.override.is_default():
-                st_txt, st_col, st_tip = "✎", C["accent"], "Parçaya özel ayar"
+                st_txt, st_col, st_tip = "✎", C["accent"], t("tip.override", self.s.language)
             else:
-                st_txt, st_col, st_tip = "●", color, "Hazır"
+                st_txt, st_col, st_tip = "●", color, t("tip.ready", self.s.language)
 
             it0 = QTableWidgetItem(st_txt)
             it0.setForeground(QColor(st_col))
@@ -1499,12 +1514,12 @@ class MainWindow(QMainWindow):
                 qty_item.setFont(bold)
                 if qty_num <= 0:
                     qty_item.setForeground(QColor(C["manual"]))
-                    qty_item.setToolTip(f"Orijinal adet: {r.qty_orig or '1'} — 0 olduğu için çıktı alınmaz (çift tıklayıp değiştirin)")
+                    qty_item.setToolTip(t("tip.qty_zero", self.s.language, orig=r.qty_orig or "1"))
                 else:
                     qty_item.setForeground(QColor(C["accent"]))
-                    qty_item.setToolTip(f"Düzenlenmiş adet (orijinal: {r.qty_orig or '1'}) — çift tıklayıp değiştirin")
+                    qty_item.setToolTip(t("tip.qty_changed", self.s.language, orig=r.qty_orig or "1"))
             else:
-                qty_item.setToolTip("Adeti düzenlemek için çift tıklayın (0 yapılırsa çıktı alınmaz)")
+                qty_item.setToolTip(t("col.qty_tooltip", self.s.language))
 
             cells = [
                 it0,
@@ -1632,7 +1647,7 @@ class MainWindow(QMainWindow):
         self.btn_sec_inner.setChecked(dim_mode == "INNER")
         self.preview.set_part(r, vector_preview=vec_pv, dim_mode=dim_mode, lang=lang)
         kind_txt = t(f"kind.{r.kind}", lang)
-        _, color = KIND_META[r.kind]
+        color = KIND_COLORS[r.kind]
         title = r.piece or r.filename
         if len(sel) > 1:
             title = f"{title}  {t('part.more_parts', lang, n=len(sel) - 1)}"
@@ -2004,9 +2019,9 @@ class MainWindow(QMainWindow):
         if not r:
             return
         m = QMenu(self)
-        a1 = QAction("Kaynak dosyayı aç", self, triggered=lambda: self._open_selected(source=True))
+        a1 = QAction(t("menu.open_source", self.s.language), self, triggered=lambda: self._open_selected(source=True))
         a2 = QAction(
-            "Kaynak klasörde göster",
+            t("menu.show_source", self.s.language),
             self,
             triggered=lambda: subprocess.Popen(["explorer", "/select,", os.path.normpath(r.path)]),
         )
@@ -2019,12 +2034,12 @@ class MainWindow(QMainWindow):
             for op in paths:
                 bn = os.path.basename(op)
                 if op.lower().endswith(".dxf"):
-                    m.addAction(QAction(f"Çıktıyı aç ({bn})", self, triggered=lambda _=False, p=op: os.startfile(p)))
+                    m.addAction(QAction(t("menu.open_output", self.s.language, name=bn), self, triggered=lambda _=False, p=op: os.startfile(p)))
                 else:
-                    m.addAction(QAction(f"Çıktıyı aç ({bn})", self, triggered=lambda _=False, p=op: subprocess.Popen(["notepad", p])))
+                    m.addAction(QAction(t("menu.open_output", self.s.language, name=bn), self, triggered=lambda _=False, p=op: subprocess.Popen(["notepad", p])))
             m.addAction(
                 QAction(
-                    "Çıktı klasöründe göster",
+                    t("menu.show_output", self.s.language),
                     self,
                     triggered=lambda _=False, p=paths[0]: subprocess.Popen(["explorer", "/select,", os.path.normpath(p)]),
                 )

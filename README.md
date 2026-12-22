@@ -30,12 +30,12 @@ Standalone desktop application and headless Python engine that converts Tekla St
 - **Flexible Bending Modes:**
   - **Automatic Bend Deduction:** DIN 6935, fixed K-factor, or thickness multiplier (`n × t`).
   - **Zero-Deduction Flat Pattern (`BD = 0 mm`):** Unfolds both `L` and `KA` bent plates to exact outer flange sum without shrinking.
-  - **3 Orthographic Views + Section A-A Only:** Skips flat cut geometry for bent plates and outputs 1:1 Front View, Top View, 45° hatched Section A-A, and `A-A` cutting-plane arrows (in both individual DXFs and `tum_kesimler.dxf`) so press-brake operators can apply their own tooling allowance.
+  - **3 Orthographic Views + Section A-A Only:** Skips flat cut geometry for bent plates and outputs 1:1 Front View, Top View, 45° hatched Section A-A, and `A-A` cutting-plane arrows (in both individual DXFs and `all_cuts.dxf`) so press-brake operators can apply their own tooling allowance.
 - **1:1 Scale DXF Export & Organization:**
-  - **Subfolder Grouping:** Sorts flat plates by thickness (`2mm\`, `5mm\`, `8mm\`, `10mm\`, …) and isolates bent plates into `Bukumlu\`.
-  - **Combined Overview DXF (`tum_kesimler.dxf`):** Collects all parts in 1:1 scale inside categorized bordered frames with part mark, quantity, outer dimensions, and bent cross-sections on separate layers/colors.
-  - Customizable DXF filenames (optional `MS`/`SS`/`AL` material tag) and `parca_listesi.csv` summary export.
-- **Press-Brake Bend Sheet PDF (`abkant_bukum_foyu.pdf`):** Compiles all bent plates into a multi-page landscape A4 / US Letter PDF booklet with flat pattern backgauge dimensions, outer/inner dimensioned 45° hatched `SECTION A-A`, and bend schedule table.
+  - **Subfolder Grouping:** Sorts flat plates by thickness (`2mm\`, `5mm\`, `8mm\`, `10mm\`, …) and isolates bent plates into `Bent\`.
+  - **Combined Overview DXF (`all_cuts.dxf`):** Collects all parts in 1:1 scale inside categorized bordered frames with part mark, quantity, outer dimensions, and bent cross-sections on separate layers/colors.
+  - Customizable DXF filenames (optional `MS`/`SS`/`AL` material tag) and `part_list.csv` summary export.
+- **Press-Brake Bend Sheet PDF (`press_brake_bend_sheet.pdf`):** Compiles all bent plates into a multi-page landscape A4 / US Letter PDF booklet with flat pattern backgauge dimensions, outer/inner dimensioned 45° hatched `SECTION A-A`, and bend schedule table.
 - **Inline Quantity Editing:** Double-click the **Qty** column or use the Part panel before converting; setting quantity to **`0` or below** excludes the part from all outputs (DXF, NC1, PDF, CSV).
 - **Laser Marking:** Optional part mark, project name, custom text, and dashed/solid bend lines on `MARK` / `SCRIBE` / `2` layer (single-stroke vector lines or DXF TEXT).
 

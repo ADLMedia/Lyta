@@ -36,7 +36,7 @@ from lyta.i18n import t
 def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
     """Parçayı 1:1 ölçekli DXF R2000 (mm) dosyasına aktarır."""
     if not res.output_lines:
-        raise ValueError("DXF için çıktı verisi yok")
+        raise ValueError(t("err.no_output", s.language))
 
     lang = s.language
     std = resolve_standard(s.drawing_standard, lang)
@@ -53,7 +53,7 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             hdr_h = max(v3["th"] * 3.8, 42.0)
             t_main = hdr_h * 0.32
             t_sub = hdr_h * 0.23
-            poz_lbl = _clean_dxf_tr_text(res.piece or os.path.splitext(res.filename)[0]) or "PARÇA"
+            poz_lbl = _clean_dxf_tr_text(res.piece or os.path.splitext(res.filename)[0]) or t("dxf.part_word", lang)
             mat_lbl = _clean_dxf_tr_text(res.material_new or res.material_old or "MS") or "MS"
             hdr_txt1 = (
                 f"{t('dxf.pos', lang)}: {poz_lbl}  |  {t('dxf.qty', lang)}: {res.qty or '1'}  |  "
@@ -104,7 +104,7 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
 
     outer, inners, holes = extract_plate_dxf_geometry(res.output_lines)
     if len(outer) < 3:
-        raise ValueError("DXF için geçerli dış kontur (AK) bulunamadı")
+        raise ValueError(t("err.no_contour", lang))
 
     min_x, min_y, max_x, max_y = _lwpoly_bbox(outer)
     dx, dy = min_x, min_y
@@ -227,9 +227,9 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             off = dh * 0.8 + 4.0
             b_val = format_angle_val(b.angle)
             i_val = format_angle_val(max(0.0, 180.0 - abs(b.angle)))
-            dir_w = "YUKARI" if b.angle >= 0 else "AŞAĞI"
+            dir_w = t("dxf.up" if b.angle >= 0 else "dxf.down", lang)
             pref = f"B{idx}: " if len(bends) > 1 else ""
-            lbl = f"{pref}{dir_w} {b_val}° (İÇ {i_val}°)"
+            lbl = f"{pref}{dir_w} {b_val}° ({t('dxf.inner_cap', lang)} {i_val}°)"
             t_on = msp.add_text(lbl, height=round(dh, 2), dxfattribs={**disp_attr, "rotation": round(ang, 2)})
             t_on.set_placement((round(bmx + nx * off, 3), round(bmy + ny * off, 3)), align=TextEntityAlignment.MIDDLE_CENTER)
 
@@ -244,15 +244,15 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                     if seg_v > 0.5:
                         _dxf_dim_linear(msp, (pts_top[i], ph), (pts_top[i + 1], ph), dh * 1.9, fmt_mm(seg_v), disp_attr, dh * 0.95)
                 if s_ch:
-                    _dxf_dim_linear(msp, (0.0, ph), (pw, ph), dh * 4.1, f"TOPLAM EN {fmt_mm(pw)}", disp_attr, dh * 0.95)
+                    _dxf_dim_linear(msp, (0.0, ph), (pw, ph), dh * 4.1, f"{t('dxf.total_width', lang)} {fmt_mm(pw)}", disp_attr, dh * 0.95)
                     pts_bot = [v - dx for v in ([s_ch["start"]] + s_ch["cuts"] + [s_ch["end"]])]
                     for i in range(len(pts_bot) - 1):
                         seg_v = pts_bot[i + 1] - pts_bot[i]
                         if seg_v > 0.5:
                             _dxf_dim_linear(msp, (pts_bot[i], 0.0), (pts_bot[i + 1], 0.0), -dh * 2.1, fmt_mm(seg_v), disp_attr, dh * 0.95)
                 else:
-                    _dxf_dim_linear(msp, (0.0, 0.0), (pw, 0.0), -dh * 2.1, f"TOPLAM EN {fmt_mm(pw)}", disp_attr, dh * 0.95)
-                _dxf_dim_linear(msp, (0.0, 0.0), (0.0, ph), dh * 2.2, f"BÜKÜM BOYU {fmt_mm(ph)}", disp_attr, dh * 0.95)
+                    _dxf_dim_linear(msp, (0.0, 0.0), (pw, 0.0), -dh * 2.1, f"{t('dxf.total_width', lang)} {fmt_mm(pw)}", disp_attr, dh * 0.95)
+                _dxf_dim_linear(msp, (0.0, 0.0), (0.0, ph), dh * 2.2, f"{t('dxf.bend_length', lang)} {fmt_mm(ph)}", disp_attr, dh * 0.95)
             else:
                 pts_r = [v - dy for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
                 for i in range(len(pts_r) - 1):
@@ -260,15 +260,15 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                     if seg_v > 0.5:
                         _dxf_dim_linear(msp, (pw, pts_r[i]), (pw, pts_r[i + 1]), -dh * 1.9, fmt_mm(seg_v), disp_attr, dh * 0.95)
                 if s_ch:
-                    _dxf_dim_linear(msp, (pw, 0.0), (pw, ph), -dh * 4.1, f"TOPLAM {fmt_mm(ph)}", disp_attr, dh * 0.95)
+                    _dxf_dim_linear(msp, (pw, 0.0), (pw, ph), -dh * 4.1, f"{t('dxf.total', lang)} {fmt_mm(ph)}", disp_attr, dh * 0.95)
                     pts_l = [v - dy for v in ([s_ch["start"]] + s_ch["cuts"] + [s_ch["end"]])]
                     for i in range(len(pts_l) - 1):
                         seg_v = pts_l[i + 1] - pts_l[i]
                         if seg_v > 0.5:
                             _dxf_dim_linear(msp, (0.0, pts_l[i]), (0.0, pts_l[i + 1]), dh * 2.1, fmt_mm(seg_v), disp_attr, dh * 0.95)
                 else:
-                    _dxf_dim_linear(msp, (0.0, 0.0), (0.0, ph), dh * 2.1, f"TOPLAM {fmt_mm(ph)}", disp_attr, dh * 0.95)
-                _dxf_dim_linear(msp, (0.0, 0.0), (pw, 0.0), -dh * 2.1, f"BÜKÜM BOYU {fmt_mm(pw)}", disp_attr, dh * 0.95)
+                    _dxf_dim_linear(msp, (0.0, 0.0), (0.0, ph), dh * 2.1, f"{t('dxf.total', lang)} {fmt_mm(ph)}", disp_attr, dh * 0.95)
+                _dxf_dim_linear(msp, (0.0, 0.0), (pw, 0.0), -dh * 2.1, f"{t('dxf.bend_length', lang)} {fmt_mm(pw)}", disp_attr, dh * 0.95)
 
             # 3. Sağ tarafta çerçeveli 1:1 KESİT A-A (Gerçek 1:1 mm Kıvrılmış Görünüm + Abkant Büküm Tablosu)
             sec_g = sec.get("section_1to1") or sec["section"]
@@ -342,8 +342,8 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 cx_c, cy_c = _sp(crn["pt"])
                 ox_c, oy_c = crn["out_dir"]
                 tag = f"B{crn['index']}:" if len(sec_g["corners"]) > 1 else ""
-                dw = "YUK" if crn["dir_up"] else "AŞG"
-                c_lbl = f"{tag}{dw} {format_angle_val(crn['bend_angle'])}° (İÇ {format_angle_val(crn['inner_angle'])}°)"
+                dw = t("dxf.up_short" if crn["dir_up"] else "dxf.down_short", lang)
+                c_lbl = f"{tag}{dw} {format_angle_val(crn['bend_angle'])}° ({t('dxf.inner_cap', lang)} {format_angle_val(crn['inner_angle'])}°)"
                 msp.add_line((cx_c, cy_c), (round(cx_c + ox_c * sub_h * 3.0, 3), round(cy_c + oy_c * sub_h * 3.0, 3)), dxfattribs=disp_line_attr)
                 if ox_c <= -0.15:
                     c_align = TextEntityAlignment.MIDDLE_RIGHT
@@ -359,19 +359,24 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             msp.add_line((bx0, round(by0 + tab_area_h, 2)), (bx0 + box_w, round(by0 + tab_area_h, 2)), dxfattribs=disp_line_attr)
             ty_cur = by0 + tab_area_h - row_h * 0.85
             msp.add_text(
-                f"ABKANT BÜKÜM TABLOSU ({sec['primary_chain']['label']})",
+                t("dxf.schedule", lang, edge=t(f"part.edge_{sec['primary_chain']['edge_key']}", lang)),
                 height=round(sub_h * 0.95, 2),
                 dxfattribs=disp_attr,
             ).set_placement((round(bx0 + 12.0, 2), round(ty_cur, 2)))
             ty_cur -= row_h
             for row in sec["schedule"]:
-                dw_full = "YUKARI" if row["dir_up"] else "AŞAĞI"
-                alt_txt = f" | Diğer kenar: {fmt_mm(row['alt_from_start'])} / {fmt_mm(row['alt_from_end'])}" if row["alt_from_start"] is not None else ""
-                r_txt = (
-                    f"B{row['index']}: Kenardan {fmt_mm(row['from_start'])} / Karşı {fmt_mm(row['from_end'])} mm"
-                    f"  |  {dw_full} {format_angle_val(row['bend_angle'])}°"
-                    f" (İç: {format_angle_val(row['inner_angle'])}°){alt_txt}"
-                )
+                dw_full = t("dxf.up" if row["dir_up"] else "dxf.down", lang)
+                alt_txt = t("dxf.schedule_other", lang, a=fmt_mm(row["alt_from_start"]), b=fmt_mm(row["alt_from_end"])) if row["alt_from_start"] is not None else ""
+                r_txt = t(
+                    "dxf.schedule_row",
+                    lang,
+                    i=row["index"],
+                    a=fmt_mm(row["from_start"]),
+                    b=fmt_mm(row["from_end"]),
+                    dir=dw_full,
+                    ang=format_angle_val(row["bend_angle"]),
+                    inner=format_angle_val(row["inner_angle"]),
+                ) + alt_txt
                 msp.add_text(r_txt, height=round(sub_h * 0.88, 2), dxfattribs=disp_attr).set_placement(
                     (round(bx0 + 12.0, 2), round(ty_cur, 2))
                 )

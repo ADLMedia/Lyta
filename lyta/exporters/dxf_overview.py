@@ -45,7 +45,7 @@ def export_overview_dxf(
     """Tüm kesimleri (düz sac kalınlıkları + ayrı Bükümlü kategorisi) tek 1:1 DXF dosyasında toplar."""
     active = [r for r in results if r.kind in (KIND_PLATE, KIND_BENT) and r.output_lines]
     if not active:
-        raise ValueError("Özet DXF için geçerli parça bulunamadı")
+        raise ValueError(t("err.no_overview", s.language))
 
     lang = s.language
     std = resolve_standard(s.drawing_standard, lang)
@@ -109,7 +109,7 @@ def export_overview_dxf(
             hdr_h = max(9.0, min(36.0, ref_dim * 0.055))
             sub_h = hdr_h * 0.72
 
-            poz = _clean_dxf_tr_text(r.piece or os.path.splitext(r.filename)[0]) or "PARÇA"
+            poz = _clean_dxf_tr_text(r.piece or os.path.splitext(r.filename)[0]) or t("dxf.part_word", lang)
             qty_i = max(1, parse_qty_int(r.qty, default=1))
             mat = _clean_dxf_tr_text(r.material_new or r.material_old or "MS") or "MS"
             thk_s = fmt_thk(r.thickness) if r.thickness else "?"
@@ -235,7 +235,7 @@ def export_overview_dxf(
         cat_pad = 70.0
         cat_hdr_h = max(65.0, min(140.0, inner_w * 0.028))
         cat_txt_h = cat_hdr_h * 0.50
-        cat_header_txt = f"{cat_title}   |   {len(cells)} POZ   |   TOPLAM {cat_qty} ADET"
+        cat_header_txt = t("dxf.cat_header", lang, cat=cat_title, n=len(cells), qty=cat_qty)
         min_hdr_w = len(cat_header_txt) * cat_txt_h * 0.72 + 80.0
         cat_w = max(inner_w + 2.0 * cat_pad, min_hdr_w)
         cat_h = cat_hdr_h + inner_h + 2.0 * cat_pad
@@ -253,7 +253,7 @@ def export_overview_dxf(
         })
 
     if not built_cats:
-        raise ValueError("Özet DXF için çizilebilir geometri bulunamadı")
+        raise ValueError(t("err.no_overview", s.language))
 
     # Kategorileri yukarıdan aşağıya istifle (en alttaki kategori y = 0'da başlar)
     cat_gap = 220.0
