@@ -77,6 +77,8 @@ class Settings:
     mark_custom_text: str = ""
     mark_height: float = 10.0
     output_format: str = "DXF"         # DXF | NC1 | BOTH
+    dxf_geometry_mode: str = "LINE_ARC"  # LINE_ARC (evrensel CAM) | LWPOLYLINE
+    dxf_cut_layer: str = "0"           # 0 (evrensel) | CUT (ACI 1)
     dxf_mark_layer: str = "MARK"       # MARK | SCRIBE | 2
     dxf_text_mode: str = "VECTOR"      # VECTOR | TEXT
     dxf_name_mode: str = "DETAILED"    # DETAILED | SIMPLE
@@ -90,7 +92,7 @@ class Settings:
     language: str = "tr"               # tr | en | de
     drawing_standard: str = "AUTO"     # AUTO | ISO_DIN | ASME
     unit_system: str = "MM"            # MM | INCH (3. aşama Imperial hazır)
-    settings_version: int = 120
+    settings_version: int = 121
     separate_output: bool = True
     output_dir: str = ""               # boşsa: <kaynak>\Lyta_DXF / Lyta_NC1 / Lyta_Cikti
     backup: bool = True
@@ -114,6 +116,10 @@ class Settings:
             if ver < 40:
                 known.setdefault("dxf_export_overview", True)
                 known["settings_version"] = 40
+            if ver < 121:
+                known.setdefault("dxf_geometry_mode", "LINE_ARC")
+                known.setdefault("dxf_cut_layer", "0")
+                known["settings_version"] = 121
             return cls(**known)
         except Exception:
             return cls()

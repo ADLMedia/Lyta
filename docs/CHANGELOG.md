@@ -2,6 +2,12 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.2.1] - 2026-12-22
+
+### CNC / CAM Uyumluluk Düzeltmeleri
+- **Varsayılan `LINE + ARC` Kesim Geometrisi:** `LWPOLYLINE` konturlarını kabul etmeyen lazer/plazma nesting CAM yazılımlarıyla tam uyumluluk için tüm dış konturlar, iç boşluklar, oval slotlar ve vektör markalama çizgileri varsayılan olarak evrensel **`LINE` + `ARC`** (+ `CIRCLE`) nesneleri olarak yazılır (`Ayarlar → DXF / Çıktı → Kesim geometrisi` üzerinden isteğe bağlı `LWPOLYLINE` seçilebilir).
+- **Evrensel Kesim Katmanı `0` ve Temiz Katman Yapısı:** Varsayılan kesim katmanı **`0`** yapıldı (`CUT` seçeneği arayüzde korunur). Düz sac veya `DISPLAY` kapalı tekil DXF'lerde artık kullanılmayan teknik resim katmanları (`KESIT`, `TARAMA`, `GIZLI`, `EKSEN` vb.) oluşturulmaz.
+
 ## [1.2.0] - 2026-12-18
 
 ### Teknik Resim Standartları ve Kesit İyileştirmeleri

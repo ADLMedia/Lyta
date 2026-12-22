@@ -135,6 +135,12 @@ STRINGS: dict[str, str] = {
 
     # Settings: 3. Output & DXF
     "set.card_dxf": "DXF folders, naming & layers",
+    "set.dxf_geom": "Cut geometry",
+    "set.dxf_geom_line": "LINE + ARC (Recommended — Universal CAM)",
+    "set.dxf_geom_poly": "LWPOLYLINE (Single polyline)",
+    "set.dxf_cut_layer": "Cut layer",
+    "set.dxf_cut_0": "0 (Universal — Recommended)",
+    "set.dxf_cut_cut": "CUT (ACI 1 - Red)",
     "set.dxf_layer": "Marking layer",
     "set.dxf_text": "DXF text style",
     "set.dxf_text_vec": "Vector stroke (Recommended)",

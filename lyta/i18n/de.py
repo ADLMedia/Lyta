@@ -135,6 +135,12 @@ STRINGS: dict[str, str] = {
 
     # Einstellungen: 3. Ausgabe & DXF
     "set.card_dxf": "DXF-Ordner, Benennung & Layer",
+    "set.dxf_geom": "Schnittgeometrie",
+    "set.dxf_geom_line": "LINE + ARC (Empfohlen — Universell CAM)",
+    "set.dxf_geom_poly": "LWPOLYLINE (Einzelne Polylinie)",
+    "set.dxf_cut_layer": "Schnittlayer",
+    "set.dxf_cut_0": "0 (Universell — Empfohlen)",
+    "set.dxf_cut_cut": "CUT (ACI 1 - Rot)",
     "set.dxf_layer": "Markierungslayer",
     "set.dxf_text": "DXF-Schriftart",
     "set.dxf_text_vec": "Vektorlinien (Empfohlen)",

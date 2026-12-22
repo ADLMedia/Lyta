@@ -24,6 +24,7 @@ from lyta.core.utils import (
 from lyta.exporters.dxf_common import (
     _dxf_dim_linear,
     _emit_bent_3views_to_msp,
+    _emit_contour_dxf,
     _emit_section_profile_dxf,
     _lwpoly_bbox,
     _slot_to_lwpoly,
@@ -108,8 +109,23 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
     min_x, min_y, max_x, max_y = _lwpoly_bbox(outer)
     dx, dy = min_x, min_y
 
-    doc = ezdxf.new("R2000", setup=True)
-    lyrs = setup_dxf_layers(doc, s.dxf_mark_layer)
+    bends: list[BendLine] = (res.bend_info or {}).get("bends") or []
+    need_display = bool(s.dxf_include_display and bends)
+    need_mark = bool(
+        (bends and s.bend_line != "NONE")
+        or res.mark_info
+        or (s.bend_mark_angle and s.bend_line != "NONE" and (res.bend_info or {}).get("angle_marks"))
+    )
+    explode_cut = (s.dxf_geometry_mode != "LWPOLYLINE")
+
+    doc = ezdxf.new("R2000", setup=need_display)
+    lyrs = setup_dxf_layers(
+        doc,
+        s.dxf_mark_layer,
+        s.dxf_cut_layer,
+        minimal=not need_display,
+        include_mark=need_mark,
+    )
 
     msp = doc.modelspace()
     cut_attr = lyrs["cut"]
@@ -117,26 +133,29 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
     disp_attr = lyrs["disp"]
     disp_line_attr = lyrs["disp_line"]
 
-    msp.add_lwpolyline(
-        [(round(x - dx, 4), round(y - dy, 4), 0.0, 0.0, b) for x, y, b in outer],
-        format="xyseb",
+    _emit_contour_dxf(
+        msp,
+        [(x - dx, y - dy, b) for x, y, b in outer],
+        cut_attr,
+        explode_to_lines=explode_cut,
         close=True,
-        dxfattribs=cut_attr,
     )
     for ik in inners:
-        msp.add_lwpolyline(
-            [(round(x - dx, 4), round(y - dy, 4), 0.0, 0.0, b) for x, y, b in ik],
-            format="xyseb",
+        _emit_contour_dxf(
+            msp,
+            [(x - dx, y - dy, b) for x, y, b in ik],
+            cut_attr,
+            explode_to_lines=explode_cut,
             close=True,
-            dxfattribs=cut_attr,
         )
     for h in holes:
         if abs(h.ex) > 1e-6 or abs(h.ey) > 1e-6:
-            msp.add_lwpolyline(
-                [(x, y, 0.0, 0.0, b) for x, y, b in _slot_to_lwpoly(h, dx, dy)],
-                format="xyseb",
+            _emit_contour_dxf(
+                msp,
+                _slot_to_lwpoly(h, dx, dy),
+                cut_attr,
+                explode_to_lines=explode_cut,
                 close=True,
-                dxfattribs=cut_attr,
             )
         else:
             msp.add_circle(
@@ -145,7 +164,6 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 dxfattribs=cut_attr,
             )
 
-    bends: list[BendLine] = (res.bend_info or {}).get("bends") or []
     if bends and s.bend_line != "NONE":
         seen_segs: set[tuple[float, float, float, float]] = set()
         for b in bends:
@@ -174,7 +192,11 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 if len(stroke) == 2:
                     msp.add_line(stroke[0], stroke[1], dxfattribs=mark_attr)
                 elif len(stroke) > 2:
-                    msp.add_lwpolyline(stroke, close=False, dxfattribs=mark_attr)
+                    if explode_cut:
+                        for i_st in range(len(stroke) - 1):
+                            msp.add_line(stroke[i_st], stroke[i_st + 1], dxfattribs=mark_attr)
+                    else:
+                        msp.add_lwpolyline(stroke, close=False, dxfattribs=mark_attr)
 
     if res.mark_info:
         _emit_mark_text_ent(res.mark_info)

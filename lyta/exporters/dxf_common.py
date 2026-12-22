@@ -173,42 +173,115 @@ def build_dxf_filename(
         used_names.add(f"{fk}/{stem.lower()}" if fk else stem.lower())
     return f"{stem}.dxf"
 
-def setup_dxf_layers(doc, mark_layer: str = "MARK") -> dict[str, dict]:
-    """R2000 DXF için standart katmanları, çizgi tiplerini (DASHED/CENTER/PHANTOM) ve çizgi kalınlıklarını kurar."""
+def _emit_contour_dxf(
+    msp,
+    verts: list[tuple[float, float, float]],
+    dxfattribs: dict,
+    *,
+    explode_to_lines: bool = True,
+    close: bool = True,
+) -> None:
+    """Kapalı/açık (x, y, bulge) konturunu evrensel LINE+ARC veya LWPOLYLINE olarak DXF'e yazar."""
+    if len(verts) < 2:
+        return
+    if not explode_to_lines:
+        msp.add_lwpolyline(
+            [(round(x, 4), round(y, 4), 0.0, 0.0, b) for x, y, b in verts],
+            format="xyseb",
+            close=close,
+            dxfattribs=dxfattribs,
+        )
+        return
+
+    n = len(verts)
+    edge_count = n if close else n - 1
+    for i in range(edge_count):
+        x0, y0, b = verts[i]
+        x1, y1, _ = verts[(i + 1) % n]
+        if math.hypot(x1 - x0, y1 - y0) < 1e-5:
+            continue
+        if abs(b) < 1e-9:
+            msp.add_line((round(x0, 4), round(y0, 4)), (round(x1, 4), round(y1, 4)), dxfattribs=dxfattribs)
+        else:
+            try:
+                center, start_ang, end_ang, radius = bulge_to_arc((x0, y0), (x1, y1), b)
+                if radius > 1e-5:
+                    msp.add_arc(
+                        (round(center.x, 4), round(center.y, 4)),
+                        round(radius, 4),
+                        round(math.degrees(start_ang) % 360.0, 4),
+                        round(math.degrees(end_ang) % 360.0, 4),
+                        dxfattribs=dxfattribs,
+                    )
+                else:
+                    msp.add_line((round(x0, 4), round(y0, 4)), (round(x1, 4), round(y1, 4)), dxfattribs=dxfattribs)
+            except Exception:
+                msp.add_line((round(x0, 4), round(y0, 4)), (round(x1, 4), round(y1, 4)), dxfattribs=dxfattribs)
+
+
+def setup_dxf_layers(
+    doc,
+    mark_layer: str = "MARK",
+    cut_layer: str = "0",
+    *,
+    minimal: bool = False,
+    include_mark: bool = True,
+) -> dict[str, dict]:
+    """R2000 DXF için katmanları, çizgi tiplerini ve çizgi kalınlıklarını kurar.
+
+    `minimal=True` iken (düz sac / display kapalı kesim DXF'i) yalnızca kesim
+    (ve gerekirse markalama) katmanı oluşturulur; boş teknik resim katmanları eklenmez.
+    """
     doc.header["$INSUNITS"] = 4       # Milimetre
     doc.header["$MEASUREMENT"] = 1    # Metrik
-    if "LYTA_ARIAL" not in doc.styles:
+    if not minimal and "LYTA_ARIAL" not in doc.styles:
         doc.styles.add("LYTA_ARIAL", font="arial.ttf")
 
+    c_lyr = cut_layer if cut_layer in ("0", "CUT") else "0"
     m_lyr = mark_layer if mark_layer in ("MARK", "SCRIBE", "2") else "MARK"
-    specs = (
-        ("CUT", 1, "CONTINUOUS", 35),
-        (m_lyr, 2, "CONTINUOUS", 25),
-        ("DISPLAY", 7, "CONTINUOUS", 25),
-        ("OLCU", 3, "CONTINUOUS", 18),
-        ("ETIKET", 4, "CONTINUOUS", 18),
-        ("CERCEVE", 5, "CONTINUOUS", 30),
-        ("KESIT", 6, "CONTINUOUS", 35),
-        ("BASLIK", 7, "CONTINUOUS", 25),
-        ("PARCA_CERCEVE", 8, "CONTINUOUS", 18),
-        ("TARAMA", 8, "CONTINUOUS", 13),
-        ("GIZLI", 9, "DASHED", 18),
-        ("EKSEN", 30, "CENTER", 18),
-        ("KESIT_ISARET", 30, "PHANTOM", 35),
-    )
+
+    if c_lyr == "0":
+        cut_spec = ("0", 7, "CONTINUOUS", 35)
+        cut_attr = {"layer": "0"}
+    else:
+        cut_spec = ("CUT", 1, "CONTINUOUS", 35)
+        cut_attr = {"layer": "CUT", "color": 1, "linetype": "CONTINUOUS"}
+
+    if minimal:
+        specs = [cut_spec]
+        if include_mark:
+            specs.append((m_lyr, 2, "CONTINUOUS", 25))
+    else:
+        specs = [
+            cut_spec,
+            (m_lyr, 2, "CONTINUOUS", 25),
+            ("DISPLAY", 7, "CONTINUOUS", 25),
+            ("OLCU", 3, "CONTINUOUS", 18),
+            ("ETIKET", 4, "CONTINUOUS", 18),
+            ("CERCEVE", 5, "CONTINUOUS", 30),
+            ("KESIT", 6, "CONTINUOUS", 35),
+            ("BASLIK", 7, "CONTINUOUS", 25),
+            ("PARCA_CERCEVE", 8, "CONTINUOUS", 18),
+            ("TARAMA", 8, "CONTINUOUS", 13),
+            ("GIZLI", 9, "DASHED", 18),
+            ("EKSEN", 30, "CENTER", 18),
+            ("KESIT_ISARET", 30, "PHANTOM", 35),
+        ]
+
     for lname, lcol, ltype, lw in specs:
         lt_use = ltype if ltype in doc.linetypes else "CONTINUOUS"
         if lname in doc.layers:
             lyr = doc.layers.get(lname)
-            lyr.color = lcol
-            lyr.dxf.linetype = lt_use
-            lyr.dxf.lineweight = lw
+            if lname != "0":
+                lyr.color = lcol
+                lyr.dxf.linetype = lt_use
+                lyr.dxf.lineweight = lw
         else:
             lyr = doc.layers.add(lname, color=lcol, linetype=lt_use)
             lyr.dxf.lineweight = lw
 
     return {
-        "cut": {"layer": "CUT", "color": 1, "linetype": "CONTINUOUS"},
+        "cut": cut_attr,
         "mark": {"layer": m_lyr, "color": 2, "linetype": "CONTINUOUS"},
         "disp": {"layer": "DISPLAY", "color": 7, "linetype": "CONTINUOUS", "style": "LYTA_ARIAL"},
         "disp_line": {"layer": "DISPLAY", "color": 7, "linetype": "CONTINUOUS"},

@@ -135,6 +135,12 @@ STRINGS: dict[str, str] = {
 
     # Ayarlar: 3. Çıktı & DXF
     "set.card_dxf": "DXF klasörleme, adlandırma ve katmanlar",
+    "set.dxf_geom": "Kesim geometrisi",
+    "set.dxf_geom_line": "LINE + ARC (Önerilen — Evrensel CAM)",
+    "set.dxf_geom_poly": "LWPOLYLINE (Tek parça polyline)",
+    "set.dxf_cut_layer": "Kesim katmanı",
+    "set.dxf_cut_0": "0 (Evrensel — Önerilen)",
+    "set.dxf_cut_cut": "CUT (ACI 1 - Kırmızı)",
     "set.dxf_layer": "Markalama katmanı",
     "set.dxf_text": "DXF yazı tipi",
     "set.dxf_text_vec": "Vektör çizgi (Önerilen)",

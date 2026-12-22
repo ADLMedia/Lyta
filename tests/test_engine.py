@@ -410,6 +410,74 @@ class StandardsI18nAndHatchTests(unittest.TestCase):
                 if orig is not None:
                     os.environ["APPDATA"] = orig
 
+    def test_dxf_line_arc_and_clean_layer_zero(self) -> None:
+        """Varsayılan kesim DXF'i LWPOLYLINE içermemeli (yalnızca LINE+ARC+CIRCLE), katman 0 ve boş katman olmadan üretilmeli."""
+        with tempfile.TemporaryDirectory() as td:
+            src_dir = pathlib.Path(td) / "DSTV"
+            out_def = pathlib.Path(td) / "OutDefault"
+            out_poly = pathlib.Path(td) / "OutPoly"
+            src_dir.mkdir()
+            # Düz sac (4 kenar + 2 dairesel delik) ve gerçek 7-token DSTV oval slotlu düz sac
+            slot_plate = FLAT_PLATE_NC1.replace("PL1\n  PL1", "SL1\n  SL1").replace(
+                "  v      50.00u     75.00      18.00       0.00\n  v     150.00u     75.00      18.00       0.00",
+                "  v      50.00u     75.00      14.00       0.00l     12.00       0.00       0.00\n"
+                "  v     140.00u     75.00      14.00       0.00l     12.00       0.00       0.00",
+            )
+            (src_dir / "PL1.nc1").write_text(FLAT_PLATE_NC1, encoding="utf-8")
+            (src_dir / "SL1.nc1").write_text(slot_plate, encoding="utf-8")
+
+            # 1. Varsayılan: LINE_ARC + katman 0 + display kapalı => sıfır LWPOLYLINE, sıfır boş katman
+            s_def = Settings(
+                output_format="DXF",
+                dxf_include_display=False,
+                dxf_export_overview=False,
+                export_bend_pdf=False,
+                bend_line="NONE",
+            )
+            eng_def = LytaEngine(s_def)
+            parts = eng_def.analyze_directory(str(src_dir))
+            rep = eng_def.convert(parts, source_dir=str(src_dir), output_dir=str(out_def))
+            self.assertEqual(rep.ok, 2)
+
+            pl_dxf = next(p for p in out_def.glob("*.dxf") if "PL1" in p.name)
+            doc_pl = ezdxf.readfile(str(pl_dxf))
+            msp_pl = doc_pl.modelspace()
+            self.assertEqual(len(list(msp_pl.query("LWPOLYLINE"))), 0)
+            self.assertEqual(len(list(msp_pl.query("LINE"))), 4)
+            self.assertEqual(len(list(msp_pl.query("CIRCLE"))), 2)
+            self.assertTrue(all(e.dxf.layer == "0" for e in msp_pl))
+            # Düz sacta kullanılmayan teknik resim katmanları olmamalı
+            lyr_names = {l.dxf.name for l in doc_pl.layers}
+            self.assertNotIn("KESIT", lyr_names)
+            self.assertNotIn("TARAMA", lyr_names)
+
+            # Slotlu parçada her slot 2 LINE + 2 ARC olarak patlatılmalı (0 LWPOLYLINE)
+            sl_dxf = next(p for p in out_def.glob("*.dxf") if "SL1" in p.name)
+            doc_b = ezdxf.readfile(str(sl_dxf))
+            msp_b = doc_b.modelspace()
+            self.assertEqual(len(list(msp_b.query("LWPOLYLINE"))), 0)
+            self.assertEqual(len(list(msp_b.query("ARC"))), 4)   # 2 slot × 2 yarım daire yay
+            self.assertEqual(len(list(msp_b.query("LINE"))), 8)  # 4 dış kenar + 2 slot × 2 düz kenar
+
+            # 2. Opsiyonel: LWPOLYLINE + CUT katmanı seçildiğinde çalışmalı
+            s_poly = Settings(
+                output_format="DXF",
+                dxf_geometry_mode="LWPOLYLINE",
+                dxf_cut_layer="CUT",
+                dxf_include_display=False,
+                dxf_export_overview=False,
+                export_bend_pdf=False,
+                bend_line="NONE",
+            )
+            eng_poly = LytaEngine(s_poly)
+            parts2 = eng_poly.analyze_directory(str(src_dir))
+            eng_poly.convert(parts2, source_dir=str(src_dir), output_dir=str(out_poly))
+            pl_poly = next(p for p in out_poly.glob("*.dxf") if "PL1" in p.name)
+            doc_p = ezdxf.readfile(str(pl_poly))
+            polys = list(doc_p.modelspace().query("LWPOLYLINE"))
+            self.assertEqual(len(polys), 1)
+            self.assertEqual(polys[0].dxf.layer, "CUT")
+
 
 if __name__ == "__main__":
     unittest.main()

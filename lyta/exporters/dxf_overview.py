@@ -26,6 +26,7 @@ from lyta.core.utils import (
 from lyta.exporters.dxf_common import (
     _dxf_dim_linear,
     _emit_bent_3views_to_msp,
+    _emit_contour_dxf,
     _emit_section_profile_dxf,
     _lwpoly_bbox,
     _slot_to_lwpoly,
@@ -50,7 +51,8 @@ def export_overview_dxf(
     std = resolve_standard(s.drawing_standard, lang)
 
     doc = ezdxf.new("R2000", setup=True)
-    lyrs = setup_dxf_layers(doc, s.dxf_mark_layer)
+    lyrs = setup_dxf_layers(doc, s.dxf_mark_layer, s.dxf_cut_layer)
+    explode_cut = (s.dxf_geometry_mode != "LWPOLYLINE")
     msp = doc.modelspace()
     cut_attr = lyrs["cut"]
     mark_attr = lyrs["mark"]
@@ -368,32 +370,35 @@ def export_overview_dxf(
                     cx += cw + bc["cell_gap"]
                     continue
 
-                # 1:1 Parça kesim geometrisi (CUT - Kırmızı)
+                # 1:1 Parça kesim geometrisi
                 part_x0 = cx + c["left_pad"]
                 part_y0 = cy + c["bot_pad"]
                 dx_o = c["min_x"] - part_x0
                 dy_o = c["min_y"] - part_y0
 
-                msp.add_lwpolyline(
-                    [(round(x - dx_o, 4), round(y - dy_o, 4), 0.0, 0.0, b) for x, y, b in c["outer"]],
-                    format="xyseb",
+                _emit_contour_dxf(
+                    msp,
+                    [(x - dx_o, y - dy_o, b) for x, y, b in c["outer"]],
+                    cut_attr,
+                    explode_to_lines=explode_cut,
                     close=True,
-                    dxfattribs=cut_attr,
                 )
                 for ik in c["inners"]:
-                    msp.add_lwpolyline(
-                        [(round(x - dx_o, 4), round(y - dy_o, 4), 0.0, 0.0, b) for x, y, b in ik],
-                        format="xyseb",
+                    _emit_contour_dxf(
+                        msp,
+                        [(x - dx_o, y - dy_o, b) for x, y, b in ik],
+                        cut_attr,
+                        explode_to_lines=explode_cut,
                         close=True,
-                        dxfattribs=cut_attr,
                     )
                 for h in c["holes"]:
                     if abs(h.ex) > 1e-6 or abs(h.ey) > 1e-6:
-                        msp.add_lwpolyline(
-                            [(x, y, 0.0, 0.0, b) for x, y, b in _slot_to_lwpoly(h, dx_o, dy_o)],
-                            format="xyseb",
+                        _emit_contour_dxf(
+                            msp,
+                            _slot_to_lwpoly(h, dx_o, dy_o),
+                            cut_attr,
+                            explode_to_lines=explode_cut,
                             close=True,
-                            dxfattribs=cut_attr,
                         )
                     else:
                         msp.add_circle(
@@ -433,7 +438,11 @@ def export_overview_dxf(
                             if len(stroke) == 2:
                                 msp.add_line(stroke[0], stroke[1], dxfattribs=mark_attr)
                             elif len(stroke) > 2:
-                                msp.add_lwpolyline(stroke, close=False, dxfattribs=mark_attr)
+                                if explode_cut:
+                                    for i_st in range(len(stroke) - 1):
+                                        msp.add_line(stroke[i_st], stroke[i_st + 1], dxfattribs=mark_attr)
+                                else:
+                                    msp.add_lwpolyline(stroke, close=False, dxfattribs=mark_attr)
 
                 # 1:1 Dış ölçüler (OLCU - Yeşil)
                 _dxf_dim_linear(

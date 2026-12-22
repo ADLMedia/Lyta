@@ -592,6 +592,18 @@ class MainWindow(QMainWindow):
         dxf_form.setHorizontalSpacing(14)
         dxf_form.setVerticalSpacing(8)
 
+        self.cb_dxf_geom = QComboBox()
+        self.cb_dxf_geom.addItem(t("set.dxf_geom_line"), "LINE_ARC")
+        self.cb_dxf_geom.addItem(t("set.dxf_geom_poly"), "LWPOLYLINE")
+        self.lbl_dxf_geom = QLabel(t("set.dxf_geom"))
+        dxf_form.addRow(self.lbl_dxf_geom, self.cb_dxf_geom)
+
+        self.cb_dxf_cut_layer = QComboBox()
+        self.cb_dxf_cut_layer.addItem(t("set.dxf_cut_0"), "0")
+        self.cb_dxf_cut_layer.addItem(t("set.dxf_cut_cut"), "CUT")
+        self.lbl_dxf_cut_layer = QLabel(t("set.dxf_cut_layer"))
+        dxf_form.addRow(self.lbl_dxf_cut_layer, self.cb_dxf_cut_layer)
+
         self.cb_dxf_layer = QComboBox()
         self.cb_dxf_layer.addItem("MARK (ACI 2)", "MARK")
         self.cb_dxf_layer.addItem("SCRIBE (ACI 2)", "SCRIBE")
@@ -687,6 +699,7 @@ class MainWindow(QMainWindow):
         for wdg in (
             self.cb_standard, self.cb_unit, self.cb_material, self.cb_bend_mode,
             self.cb_method, self.cb_bendline, self.cb_sec_dim,
+            self.cb_dxf_geom, self.cb_dxf_cut_layer,
             self.cb_dxf_layer, self.cb_dxf_text, self.cb_dxf_name,
         ):
             wdg.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
@@ -955,6 +968,10 @@ class MainWindow(QMainWindow):
 
         # Settings: 3. Output & DXF
         self.t_card_dxf.setText(t("set.card_dxf", lang))
+        self.lbl_dxf_geom.setText(t("set.dxf_geom", lang))
+        _relabel_combo(self.cb_dxf_geom, (("LINE_ARC", "set.dxf_geom_line"), ("LWPOLYLINE", "set.dxf_geom_poly")))
+        self.lbl_dxf_cut_layer.setText(t("set.dxf_cut_layer", lang))
+        _relabel_combo(self.cb_dxf_cut_layer, (("0", "set.dxf_cut_0"), ("CUT", "set.dxf_cut_cut")))
         self.lbl_dxf_layer.setText(t("set.dxf_layer", lang))
         self.lbl_dxf_text.setText(t("set.dxf_text", lang))
         _relabel_combo(self.cb_dxf_text, (("VECTOR", "set.dxf_text_vec"), ("TEXT", "set.dxf_text_txt")))
@@ -1031,6 +1048,8 @@ class MainWindow(QMainWindow):
         self.ed_mark_custom.setText(s.mark_custom_text)
         self.sp_mark_h.setValue(s.mark_height)
         self._apply_format_buttons(s.output_format)
+        set_combo(self.cb_dxf_geom, s.dxf_geometry_mode)
+        set_combo(self.cb_dxf_cut_layer, s.dxf_cut_layer)
         set_combo(self.cb_dxf_layer, s.dxf_mark_layer)
         set_combo(self.cb_dxf_text, s.dxf_text_mode)
         set_combo(self.cb_dxf_name, s.dxf_name_mode)
@@ -1090,6 +1109,8 @@ class MainWindow(QMainWindow):
         s.mark_custom_text = self.ed_mark_custom.text().strip()
         s.mark_height = self.sp_mark_h.value()
         s.output_format = self._current_fmt()
+        s.dxf_geometry_mode = self.cb_dxf_geom.currentData() or "LINE_ARC"
+        s.dxf_cut_layer = self.cb_dxf_cut_layer.currentData() or "0"
         s.dxf_mark_layer = self.cb_dxf_layer.currentData()
         s.dxf_text_mode = self.cb_dxf_text.currentData()
         s.dxf_name_mode = self.cb_dxf_name.currentData()
@@ -1241,7 +1262,8 @@ class MainWindow(QMainWindow):
             self.rb_over.setEnabled(True)
 
         sep = self.rb_sep.isChecked()
-        for wdg in (self.cb_dxf_layer, self.cb_dxf_text, self.cb_dxf_name,
+        for wdg in (self.cb_dxf_geom, self.cb_dxf_cut_layer, self.lbl_dxf_geom, self.lbl_dxf_cut_layer,
+                    self.cb_dxf_layer, self.cb_dxf_text, self.cb_dxf_name,
                     self.lbl_dxf_layer, self.lbl_dxf_text, self.lbl_dxf_name,
                     self.chk_dxf_group_thk, self.chk_dxf_overview, self.chk_dxf_csv):
             wdg.setEnabled(has_dxf)
