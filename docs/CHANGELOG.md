@@ -2,6 +2,19 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.7.0] - 2026-12-25
+
+### Büküm föyü
+- **Föy baştan tasarlandı:** Siyah-beyaz yazıcıya uygun beyaz zemin, siyah çizgi ve büyük yazı. Büküm yönü renkle değil ok, yazı ve çizgi türüyle belirtilir.
+- **Bükülmüş parçanın üç boyutlu görünüşü** delikleriyle birlikte sayfadadır.
+- Tabloda her bükümün yönü, abkant iç açısı, dayama ölçüsü, boyu ve iç radyüsü vardır. Dayama sütunları çizimdeki yöne göre "Soldan / Sağdan" veya "Alttan / Üstten" yazar.
+- Föydeki ölçüler 0,1 mm hassasiyetle yazılır; eskiden tam sayıya yuvarlanıyordu.
+- Uzun ince parçalarda açınım sayfayı boydan boya kullanır.
+
+### Düzeltmeler
+- **Aynalı açınım:** Döndürülerek ("90° yatay yerleşim") gösterilen uzun parçalarda föy ve program içi önizleme açınımı aynalı çiziyordu; delikler ve büküm yönü eldeki sacla uyuşmuyordu. DXF ve NC1 kesim dosyaları bu hatadan etkilenmemiştir.
+- Kenarları paralel olmayan parçada dayama ölçüleri yanlış kenarın yanında gösterilebiliyordu.
+
 ## [1.6.0] - 2026-12-25
 
 ### Arayüz

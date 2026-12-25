@@ -156,9 +156,12 @@ class PartPreview(QWidget):
             oy = cy + (oy - cy) * self._zoom + self._pan.y()
             sc *= self._zoom
 
+        clockwise = bool(self.sec and self.sec["axis"] == "X")
+
         def m(x, y):
             if rot90:
-                return QPointF(ox + (y - y0) * sc, oy - (x - x0) * sc)
+                u, v = pdf_bend_sheet.turn90(x, y, (x0, y0, x1, y1), clockwise)
+                return QPointF(ox + u * sc, oy - v * sc)
             return QPointF(ox + (x - x0) * sc, oy - (y - y0) * sc)
 
         # dış kontur
@@ -259,6 +262,10 @@ class PartPreview(QWidget):
             s_ch = self.sec["secondary_chain"]
             dim_f = pdf_bend_sheet._font(10)
             dim_c = QColor(C["accent"])
+            if self.sec["axis"] == "Y" and s_ch and p_ch["edge_key"] == "left":
+                p_ch = s_ch  # sol kenarda genel ölçü var; zincir sağ kenarın kendi değerleriyle çizilir
+            if self.sec["axis"] == "X" and p_ch["edge_key"] == "bot" and s_ch:
+                p_ch, s_ch = s_ch, p_ch
             if self.sec["axis"] == "X":
                 pts_1 = [m(v, y1) for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
                 n_1 = QPointF(0.0, -1.0) if not rot90 else QPointF(1.0, 0.0)
@@ -311,7 +318,7 @@ class PartPreview(QWidget):
                 p.setPen(QColor("#0f766e"))
                 disp_txt = mark["text"]
                 p.translate(box_rect.center())
-                draw_rot = -float(mark.get("angle", 0.0)) - (90.0 if rot90 else 0.0)
+                draw_rot = -float(mark.get("angle", 0.0)) + ((90.0 if clockwise else -90.0) if rot90 else 0.0)
                 if abs(draw_rot) > 1e-3:
                     p.rotate(draw_rot)
                 bw_s = max(box_rect.width(), box_rect.height())
@@ -329,10 +336,7 @@ class PartPreview(QWidget):
         # dış ölçüler
         p.setPen(QPen(QColor(C["muted"]), 1))
         p.setFont(QFont("Segoe UI", 8.5))
-        if rot90:
-            bl, br, tl = m(x0, y0), m(x0, y1), m(x1, y0)
-        else:
-            bl, br, tl = m(x0, y0), m(x1, y0), m(x0, y1)
+        bl, br, tl = QPointF(ox, oy), QPointF(ox + vw * sc, oy), QPointF(ox, oy - vh * sc)
         ydim = bl.y() + 20
         p.drawLine(QPointF(bl.x(), ydim), QPointF(br.x(), ydim))
         p.drawLine(QPointF(bl.x(), ydim - 4), QPointF(bl.x(), ydim + 4))

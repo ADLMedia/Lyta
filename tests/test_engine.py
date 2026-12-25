@@ -635,6 +635,17 @@ class TestTeklaInstall(unittest.TestCase):
         self.assertFalse(is_newer("1.2.3", "1.2.3"))
         self.assertFalse(is_newer("", "1.2.3"))
 
+    def test_rotated_view_is_never_mirrored(self) -> None:
+        """90° döndürülen çizimde köşe sırası korunmalı; ters dönerse büküm yönü yanlış okunur."""
+        from lyta.exporters.pdf_bend_sheet import turn90
+        box = (10.0, 5.0, 210.0, 1505.0)
+        for clockwise in (True, False):
+            (ax, ay), (bx, by), (cx, cy) = (
+                turn90(x, y, box, clockwise) for x, y in ((10.0, 5.0), (210.0, 5.0), (10.0, 1505.0))
+            )
+            self.assertAlmostEqual((bx - ax) * (cy - ay) - (cx - ax) * (by - ay), 200.0 * 1500.0)
+            self.assertTrue(min(ax, ay, bx, by, cx, cy) >= 0.0)
+
     def test_ui_natural_order_and_hole_text(self) -> None:
         """Pozlar doğal sırayla dizilmeli; delikler çap ve sayıya göre özetlenmeli."""
         os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
