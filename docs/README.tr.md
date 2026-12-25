@@ -26,7 +26,7 @@ Tekla Structures DSTV (`.nc1`) sac ve bükümlü plaka dosyalarını **CNC lazer
 - **Tek Dosya Portable Kullanım (`Lyta.exe`):** Windows 10/11 (64-bit) üzerinde kurulum veya Python gerektirmeden doğrudan çalışır. `Lyta.exe` yanına `settings.json` koyulduğunda ayarları USB/taşınabilir klasörden, aksi halde `%APPDATA%\Lyta\settings.json` üzerinden saklar.
 - **Düz Sac ve Bükümlü Plaka Desteği:**
   - `PL` / `BL` (isteğe bağlı `FL`) düz sacları otomatik tanır, profil adını `PL` yapar, EN/DIN ve ASTM/AISI kalitelerini (`MS` / `SS` / `AL`) eşler.
-  - Hem Tekla `L` profillerini (`BLL...`) hem de Tekla'dan hazır açınımlı gelen `KA` bloklu bükümlü plakaları (90° dışı açılar ve çoklu bükümler dahil) destekler.
+  - Hem Tekla `L` profillerini (`BLL...`, isteğe bağlı `L...`) hem de Tekla'dan hazır açınımlı gelen `KA` bloklu bükümlü plakaları (90° dışı açılar ve çoklu bükümler dahil) destekler.
 - **Esnek Büküm Modları:**
   - **Otomatik Büküm Uzama Düşümü:** DIN 6935, sabit K-faktörü veya kalınlık katsayısı (`n × t`).
   - **Düşümsüz Açınım (`BD = 0 mm`):** Hem `L` hem `KA` bükümlü plakalarda sac küçültülmeden tam dış kol toplamı olarak açınım alma.
@@ -100,6 +100,7 @@ print(f"Tamamlandı: {report.ok} parça, özet DXF: {report.overview_path}")
 
 1. [GitHub Releases](https://github.com/ADLMedia/Lyta/releases/latest) sayfasından en güncel **`Lyta.exe`** dosyasını indirin.
 2. Çift tıklayıp çalıştırın, Tekla DSTV (`.nc1`) klasörünü seçin, önizleme ve adetleri kontrol edip **Dönüştür** butonuna basın.
+3. İsteğe bağlı: **Ayarlar › Tekla** sekmesinden `-- Lyta_Adet.lyta` raporunu Tekla sürümlerinize kurun. Raporu Tekla'da çalıştırınca açık Lyta penceresindeki adetler güncellenir.
 
 ## Kaynak Koddan Çalıştırma, Test ve Derleme
 

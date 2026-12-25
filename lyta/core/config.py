@@ -58,6 +58,7 @@ class PartOverride:
 class Settings:
     material_mode: str = "AUTO"        # AUTO | MS | SS | AL | NONE
     convert_fl: bool = False
+    convert_l: bool = False            # L profillerini (L190*80*5) BLL gibi bükümlü sac say
     unfold_l: bool = True
     apply_bend_deduction: bool = True  # Büküm uzama düşümünü uygula (False => BD = 0)
     bend_section_only: bool = False    # Bükümlülerde açınım yerine sadece 3 görünüş + kesit çıkar
