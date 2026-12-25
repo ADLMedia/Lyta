@@ -5,94 +5,81 @@
 [![CI](https://github.com/ADLMedia/Lyta/actions/workflows/ci.yml/badge.svg)](https://github.com/ADLMedia/Lyta/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ADLMedia/Lyta)](https://github.com/ADLMedia/Lyta/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 
-Standalone desktop application and headless Python engine that converts Tekla Structures DSTV (`.nc1`) flat and bent steel plates into **1:1 scale DXF (R2000)**, **NC1**, **CSV**, and **A4 / US Letter Press-Brake Bend Sheet PDF** outputs for CNC laser/plasma cutting and press-brake workshops.
+Lyta turns the plate files Tekla Structures writes (DSTV `.nc1`) into files a laser, plasma or press-brake shop can use right away: 1:1 DXF, cleaned NC1, bend sheets, part lists and a material summary.
 
-## Screenshots & Sample Outputs
+It is a single `Lyta.exe` for Windows 10/11 (64-bit). No installation, no Tekla licence and no Python needed. The interface, drawings and PDFs are available in English, Turkish and German.
 
-### Desktop Interface & Live 2D / Section Preview
-![Lyta Main Interface](docs/images/ui-main.png)
+**[Download the latest version](https://github.com/ADLMedia/Lyta/releases/latest)**
 
-### Press-Brake Bend Sheet (A4 / Letter PDF)
-![A4 Press-Brake Bend Sheet PDF](docs/images/pdf-bend-sheet.png)
+![Main window](docs/images/ui-main.png)
 
-### Laser Text Avoids Holes and Cut-outs
+## Quick start
+
+1. Run `Lyta.exe` and choose the folder with your `.nc1` files, or drop the folder on the window.
+2. Check the parts and quantities. Set a quantity to `0` to leave a part out.
+3. Press **Convert**. When it finishes, **Delivery package (ZIP)** puts everything for the cutter into one file.
+
+## What it does
+
+### Compare revisions and cut only what changed
+
+Press **Compare...** to check the loaded folder against an older revision. Lyta lists new, changed, removed and renamed parts and quantity differences, says what changed and draws the old and new shape on top of each other.
+
+**Convert only the differences** keeps new and changed parts, and only the extra pieces where a quantity went up. A bar on the main screen shows that this filter is on, and one click removes it.
+
+![Revision comparison](docs/images/compare.png)
+
+### Bend sheets for the press brake
+
+Bent plates, including `L` profiles modelled as bent plate, are unfolded with DIN 6935, a fixed K-factor, a fixed deduction or no deduction. Each one gets a printable black-and-white sheet with the flat pattern, backgauge dimensions, section A-A, a 3D view and a bend table. Drawings follow ISO/DIN (A4) or ASME (Letter).
+
+![Bend sheet](docs/images/pdf-bend-sheet.png)
+
+### Laser text that stays on the plate
+
+Part mark, project name or your own text is placed on solid material, clear of holes, cut-outs, edges and bend lines. If there is no room the text shrinks; if it still does not fit, the part is flagged.
+
 ![Laser text placement before and after](docs/images/laser-mark.png)
 
-### One-Click Tekla Connection
-If Tekla is installed but the Lyta report and macro are missing or out of date, a small warning icon appears in the header. Click it to install them.
+### Pre-cut check
 
-![Tekla warning icon in the header](docs/images/tekla-warning.png)
+Lyta warns about holes that are small for the plate thickness, too close to an edge or to each other, or too close to a bend. It also points out parts with different marks but the same shape.
 
-### Settings
-![Settings](docs/images/settings.png)
+![Settings with the pre-cut check](docs/images/settings.png)
 
-## Key Features
+### Material summary
 
-- **Multi-Language & Engineering Drawing Standards (`EN` / `TR` / `DE`):**
-  - Full **English, Turkish, and German** localization for UI, DXF drawings, and PDF sheets with instant live language switching.
-  - **`ISO 128 / DIN` (First-Angle Projection · A4 PDF)** and **`ASME Y14.3 / ANSI` (Third-Angle Projection · US Letter PDF)** drawing standards with standard projection symbols and **45° `ANSI31` hatched `SECTION A-A`** (continuous outer/inner plate walls, unhatched cut hole bores, `CENTER` axes, and `DASHED` hidden lines).
-  - **Imperial-Ready Unit Architecture (`lyta/core/units.py`):** Metric (`mm`) active; fractional/decimal Imperial (`inch`) architecture ready.
-- **Single-File Portable Executable (`Lyta.exe`):** Runs directly on Windows 10/11 (64-bit) without installation or Python. Uses a local `settings.json` beside `Lyta.exe` when present (USB-portable mode), otherwise `%APPDATA%\Lyta\settings.json`.
-- **Flat & Bent Plate Support:**
-  - Automatically detects `PL` / `BL` (and optional `FL`) flat plates, normalizes profile names to `PL`, and maps steel/stainless/aluminum grades (`MS` / `SS` / `AL`, supporting EN/DIN and ASTM/AISI grades).
-  - Supports both Tekla `L`-profiles (`BLL...`, optional `L...`) and Tekla pre-unfolded `KA`-block bent plates (including non-90° angles and multi-bend parts).
-- **Flexible Bending Modes:**
-  - **Automatic Bend Deduction:** DIN 6935, fixed K-factor, or thickness multiplier (`n × t`).
-  - **Zero-Deduction Flat Pattern (`BD = 0 mm`):** Unfolds both `L` and `KA` bent plates to exact outer flange sum without shrinking.
-  - **3 Orthographic Views + Section A-A Only:** Skips flat cut geometry for bent plates and outputs 1:1 Front View, Top View, 45° hatched Section A-A, and `A-A` cutting-plane arrows (in both individual DXFs and `all_cuts.dxf`) so press-brake operators can apply their own tooling allowance.
-- **1:1 Scale DXF Export & Organization:**
-  - **Subfolder Grouping:** Sorts flat plates by thickness (`2mm\`, `5mm\`, `8mm\`, `10mm\`, …) and isolates bent plates into `Bent\`.
-  - **Combined Overview DXF (`all_cuts.dxf`):** Collects all parts in 1:1 scale inside categorized bordered frames with part mark, quantity, outer dimensions, and bent cross-sections on separate layers/colors.
-  - Customizable DXF filenames (optional `MS`/`SS`/`AL` material tag) and `part_list.csv` summary export.
-- **Press-Brake Bend Sheet PDF (`press_brake_bend_sheet.pdf`):** Compiles all bent plates into a multi-page landscape A4 / US Letter PDF booklet with flat pattern backgauge dimensions, outer/inner dimensioned 45° hatched `SECTION A-A`, and bend schedule table.
-- **Inline Quantity Editing:** Double-click the **Qty** column or use the Part panel before converting; setting quantity to **`0` or below** excludes the part from all outputs (DXF, NC1, PDF, CSV).
-- **Laser Marking:** Optional part mark, project name, custom text, and dashed/solid bend lines on `MARK` / `SCRIBE` / `2` layer (single-stroke vector lines or DXF TEXT). Text is placed on solid material, clear of holes, cut-outs, edges and bend lines; it shrinks if needed, and the part is flagged when nothing fits.
+Quantity, net area, weight, cut length and number of pierces for each material and thickness. Copy the table to Excel or use the CSV file. Sheet scrap is not included; Lyta does not nest parts.
 
-## Architecture & Project Layout
+![Material summary](docs/images/summary.png)
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the complete layer diagram and module reference.
+### Works with Tekla
 
-```text
-Lyta/
-├── lyta/
-│   ├── core/          # Pure Python (stdlib) core: models, config, DSTV parser, bending, 3D section, standards, units
-│   ├── i18n/          # Pure Python (stdlib) localization catalogs (TR / EN / DE)
-│   ├── engine/        # Headless conversion engine & Python API (LytaEngine, ConversionReport)
-│   ├── exporters/     # Extensible output exporters (DXF, Overview DXF, NC1, CSV, A4/Letter PDF)
-│   └── ui/            # PySide6 desktop interface (theme, preview, dialogs, main window)
-├── assets/            # Application icon (app.ico)
-├── docs/              # Architecture guide, changelog, third-party licenses, Turkish README, screenshots
-├── tests/             # Self-contained regression test suite (unittest)
-├── .github/           # CI/Release workflows, issue templates, CONTRIBUTING.md, SECURITY.md
-├── lyta_app.py        # Desktop application entry point
-├── pyproject.toml     # Packaging & test configuration
-└── build.ps1          # Single-file portable Lyta.exe build script
-```
+In **Settings › Tekla** you can install two helpers into every Tekla version on the computer (tested with 19.0 to 2026):
 
-## Headless Python Engine API
+- **`Lyta_Plaka` macro:** select plates in Tekla and double-click the macro in Applications & Components. The NC1 files are created and opened in Lyta.
+- **`-- Lyta_Adet.lyta` report:** run it on selected parts to load only their quantities into Lyta.
 
-`lyta.core` uses only the Python standard library, and `lyta.engine` runs completely headless (no Qt/GUI required for DXF/NC1/CSV):
+If the helpers are missing or out of date, a small warning icon appears in the header. Click it to install them.
 
-```python
-from lyta import LytaEngine, Settings
+![Tekla warning icon](docs/images/tekla-warning.png)
 
-settings = Settings(
-    output_format="DXF",
-    dxf_group_by_thickness=True,
-    dxf_export_overview=True,
-    export_bend_pdf=False,
-    language="en",
-    drawing_standard="AUTO",
-)
-engine = LytaEngine(settings)
-parts = engine.analyze_directory(r"C:\Projects\DSTV_Plates")
-report = engine.convert(parts, source_dir=r"C:\Projects\DSTV_Plates", output_dir=r"C:\Output")
-print(f"Done: {report.ok} parts, overview DXF: {report.overview_path}")
-```
+## Output files
 
-## DXF Layer & Color Specification
+| File | Contents |
+| --- | --- |
+| `*.dxf` | One 1:1 DXF (R2000) per part, optionally sorted into folders by thickness |
+| `*.nc1` | NC1 with the profile set to `PL` and the material mapped to `MS`, `SS` or `AL` |
+| `all_cuts.dxf` | All parts in one drawing, for checking |
+| `press_brake_bend_sheet.pdf` | One page per bent plate |
+| `part_list.csv`, `material_summary.csv` | Lists for Excel |
+| `<project>_<date>.zip` | Delivery package: cutting files, bend sheets, lists and an illustrated part list. `all_cuts.dxf` is left out so nothing is cut twice |
+
+File names follow the program language. Settings are kept in `%APPDATA%\Lyta\settings.json`, or beside `Lyta.exe` if a `settings.json` is there (portable use).
+
+<details>
+<summary>DXF layers</summary>
 
 | Layer | ACI Color | Linetype | Contents |
 | --- | --- | --- | --- |
@@ -109,40 +96,42 @@ print(f"Done: {report.ok} parts, overview DXF: {report.overview_path}")
 | `EKSEN` | 30 (Orange) | `CENTER` | Hole and slot centerlines |
 | `KESIT_ISARET` | 30 (Orange) | `PHANTOM` | `A - A` cutting plane, arrows, and section labels |
 
-## Download & Usage (Portable)
+The cut layer is `0` by default; `CUT` can be chosen in **Settings › Output**.
 
-1. Download the latest **`Lyta.exe`** from [GitHub Releases](https://github.com/ADLMedia/Lyta/releases/latest).
-2. Double-click to run, select your Tekla DSTV (`.nc1`) folder, review previews and quantities, and click **Convert**.
-3. Optional: click the warning icon in the header, or in **Settings › Tekla** install the `-- Lyta_Adet.lyta` report to your Tekla versions. Running it in Tekla updates the part quantities in the open Lyta window. The same button installs the `Lyta_Plaka` macro: select plates in Tekla, double-click the macro in Applications & Components, and the DSTV files are created and opened in Lyta.
+</details>
 
-## Run from Source, Test & Build
+## For developers
+
+The engine runs without the interface:
+
+```python
+from lyta import LytaEngine, Settings
+
+engine = LytaEngine(Settings(output_format="DXF", export_bend_pdf=False, language="en"))
+parts = engine.analyze_directory(r"C:\Projects\REV02\DSTV")
+report = engine.convert(parts, source_dir=r"C:\Projects\REV02\DSTV", output_dir=r"C:\Output")
+
+for item in engine.compare(r"C:\Projects\REV01\DSTV", r"C:\Projects\REV02\DSTV"):
+    print(item.status, item.piece, item.to_cut, item.reasons)
+```
+
+Run, test and build (Python 3.11+):
 
 ```powershell
 python -m pip install -r requirements.txt
 python lyta_app.py
-# or as a module:
-python -m lyta
-```
 
-Run the automated test suite:
-
-```powershell
 $env:QT_QPA_PLATFORM = "offscreen"
 python -m unittest discover -s tests -v
-```
 
-Build the standalone portable `Lyta.exe`:
-
-```powershell
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-## Contributing, Security & License
+[Architecture](docs/ARCHITECTURE.md) · [Changelog](docs/CHANGELOG.md) · [Contributing](.github/CONTRIBUTING.md) · [Security](.github/SECURITY.md)
 
-- Contribution guide: [.github/CONTRIBUTING.md](.github/CONTRIBUTING.md)
-- Security policy: [.github/SECURITY.md](.github/SECURITY.md)
-- Changelog: [docs/CHANGELOG.md](docs/CHANGELOG.md)
-- License: [MIT License](LICENSE) · Third-party library licenses (PySide6 LGPLv3, ezdxf MIT, etc.): [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md)
+## License
+
+[MIT](LICENSE). Libraries used: [third-party licenses](docs/THIRD_PARTY_LICENSES.md).
 
 ## ADLMedia Tekla Tools
 

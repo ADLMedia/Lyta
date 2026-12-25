@@ -3,6 +3,7 @@ Lyta UI — Tekla bağlantısı ve Hakkında / güncelleme sayfaları.
 """
 from __future__ import annotations
 
+import sys
 import webbrowser
 
 from PySide6.QtCore import Qt, QThread, Signal
@@ -139,12 +140,32 @@ class _UpdateWorker(QThread):
             self.done.emit("", str(ex) or type(ex).__name__)
 
 
+class _DownloadWorker(QThread):
+    progress = Signal(int)
+    done = Signal(str)  # hata; boşsa yeni exe yerinde
+
+    def __init__(self, version: str, exe: str, parent=None):
+        super().__init__(parent)
+        self._version, self._exe = version, exe
+
+    def run(self):
+        try:
+            new = updater.download_update(self._version, self._exe + ".new", self.progress.emit)
+            updater.swap_executable(new, self._exe)
+            self.done.emit("")
+        except Exception as ex:  # ağ, disk, yetki veya doğrulama
+            self.done.emit(str(ex) or type(ex).__name__)
+
+
 class AboutPage(QWidget):
-    """Program bilgisi ve sürüm denetimi."""
+    """Program bilgisi, sürüm denetimi ve güncelleme."""
+    updated = Signal(str)   # yeni exe hazır: yolu
 
     def __init__(self):
         super().__init__()
         self._worker: _UpdateWorker | None = None
+        self._download: _DownloadWorker | None = None
+        self._exe = sys.executable if getattr(sys, "frozen", False) else ""
         self._result: tuple[str, str] | None = None
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 4, 0, 0)
@@ -182,7 +203,7 @@ class AboutPage(QWidget):
         self.btn_download = QPushButton()
         self.btn_download.setObjectName("Primary")
         self.btn_download.setCursor(Qt.PointingHandCursor)
-        self.btn_download.clicked.connect(lambda: webbrowser.open(updater.RELEASES_URL))
+        self.btn_download.clicked.connect(self._on_download)
         row.addWidget(self.btn_check)
         row.addWidget(self.btn_download)
         row.addWidget(self.btn_site)
@@ -194,7 +215,7 @@ class AboutPage(QWidget):
         self.lbl_desc.setText(t("ab.desc"))
         self.btn_site.setText(t("ab.site"))
         self.btn_check.setText(t("ab.check"))
-        self.btn_download.setText(t("ab.download"))
+        self.btn_download.setText(t("ab.update" if self._exe else "ab.download"))
         self._show_status()
 
     def _show_status(self):
@@ -215,6 +236,32 @@ class AboutPage(QWidget):
         self.btn_check.setEnabled(self._worker is None)
         self.btn_download.setVisible(newer)
 
+    def _on_download(self):
+        if not self._exe:
+            webbrowser.open(updater.RELEASES_URL)
+            return
+        if self._download is not None:
+            return
+        self._download = _DownloadWorker(self._result[0], self._exe, self)
+        self._download.progress.connect(lambda n: self.lbl_status.setText(t("ab.downloading", p=n)))
+        self._download.done.connect(self._on_downloaded)
+        self.btn_download.setEnabled(False)
+        self.btn_check.setEnabled(False)
+        self.lbl_status.setText(t("ab.downloading", p=0))
+        self._download.start()
+
+    def _on_downloaded(self, err: str):
+        self._download.wait()
+        self._download = None
+        self.btn_download.setEnabled(True)
+        self.btn_check.setEnabled(True)
+        if err:
+            self.lbl_status.setText(t("ab.up_error", err=err))
+            self._exe = ""      # ikinci denemede indirme sayfası açılsın
+            self.btn_download.setText(t("ab.download"))
+        else:
+            self.updated.emit(sys.executable)
+
     def check(self):
         if self._worker is not None:
             return
@@ -231,5 +278,6 @@ class AboutPage(QWidget):
 
     def shutdown(self):
         """Pencere kapanırken süren denetimi bekler (en çok ağ zaman aşımı kadar)."""
-        if self._worker is not None:
-            self._worker.wait(10000)
+        for w in (self._worker, self._download):
+            if w is not None:
+                w.wait(60000)

@@ -17,7 +17,10 @@ _SOURCES = {
     "export_dxf": "dxf_part",
     "export_overview_dxf": "dxf_overview",
     "extract_plate_dxf_geometry": "dxf_common",
+    "build_package": "package",
+    "summary_table": "csv_report",
     "write_nc1": "nc1",
+    "write_summary_csv": "csv_report",
     "write_part_list_csv": "csv_report",
 }
 
@@ -29,6 +32,7 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "build_package",
     "build_dxf_filename",
     "dxf_category_folder",
     "dxf_thickness_folder",
@@ -36,5 +40,7 @@ __all__ = [
     "export_overview_dxf",
     "extract_plate_dxf_geometry",
     "write_nc1",
+    "summary_table",
     "write_part_list_csv",
+    "write_summary_csv",
 ]

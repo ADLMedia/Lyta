@@ -49,6 +49,9 @@ from PySide6.QtWidgets import (
 )
 
 from lyta import APP_NAME, APP_SHORT, APP_VERSION, core
+from lyta.core.compare import active_delta, apply_delta, clear_delta, folder_stamp
+from lyta.core.summary import duplicate_groups
+from lyta.core.updater import remove_leftovers
 from lyta.engine import LytaEngine, preview_geometry
 from lyta.engine.pipeline import default_output_folder
 from lyta.tekla_install import refresh_file_association
@@ -93,6 +96,9 @@ class MainWindow(QMainWindow):
         self.results: list[core.PartResult] = []
         self.written: dict[str, list[str] | str] = {}
         self.filter_kind: str | None = None
+        self.restart_exe = ""          # güncellemeden sonra başlatılacak yeni sürüm
+        self._delta_note = ""
+        self._twins: dict[str, str] = {}
         self._loading = True
         self._loading_part = False
 
@@ -116,6 +122,7 @@ class MainWindow(QMainWindow):
         wl = QVBoxLayout(work)
         wl.setContentsMargins(16, 12, 16, 12)
         wl.setSpacing(10)
+        wl.addWidget(self._build_delta_bar())
         wl.addLayout(self._build_stats_row())
         split = self.split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(12)
@@ -194,6 +201,8 @@ class MainWindow(QMainWindow):
         self.btn_src_open.clicked.connect(lambda: self._open_dir(self.src_edit.text().strip()))
         self.btn_qty = QPushButton()
         self.btn_qty.clicked.connect(lambda: self.load_qty_report())
+        self.btn_cmp = QPushButton()
+        self.btn_cmp.clicked.connect(self.compare_revision)
         self.btn_settings = QPushButton()
         self.btn_settings.clicked.connect(self._open_settings)
         for b in (self.btn_src_browse, self.btn_src_refresh, self.btn_src_open):
@@ -204,11 +213,72 @@ class MainWindow(QMainWindow):
         self.btn_tekla.clicked.connect(self._install_tekla)
         self.btn_tekla.hide()
         lay.addWidget(self.btn_tekla)
-        for b in (self.btn_qty, self.btn_settings):
+        for b in (self.btn_qty, self.btn_cmp, self.btn_settings):
             lay.addWidget(b)
-        for b in (self.btn_src_browse, self.btn_qty, self.btn_settings):
+        for b in (self.btn_src_browse, self.btn_qty, self.btn_cmp, self.btn_settings):
             b.setCursor(Qt.PointingHandCursor)
         return w
+
+    def _build_delta_bar(self) -> QWidget:
+        """Yalnız revizyon farkları çevrilirken görünen şerit: durum hiçbir zaman gizli kalmaz."""
+        self.delta_bar = QFrame()
+        self.delta_bar.setObjectName("DeltaBar")
+        lay = QHBoxLayout(self.delta_bar)
+        lay.setContentsMargins(14, 6, 6, 6)
+        self.lbl_delta = QLabel()
+        self.lbl_delta.setWordWrap(True)
+        self.btn_delta = QPushButton()
+        self.btn_delta.setCursor(Qt.PointingHandCursor)
+        self.btn_delta.clicked.connect(self._drop_delta)
+        lay.addWidget(self.lbl_delta, 1)
+        lay.addWidget(self.btn_delta)
+        self.delta_bar.hide()
+        return self.delta_bar
+
+    def _update_delta_bar(self):
+        lang = self.s.language
+        delta = active_delta(self.s, self.src_edit.text().strip())
+        if delta:
+            base = os.path.normpath(delta.get("base") or "")
+            c = self._counts()
+            self.lbl_delta.setText(t(
+                "cmp.bar", lang, n=c[core.KIND_PLATE] + c[core.KIND_BENT],
+                base=os.sep.join(base.split(os.sep)[-2:]),
+            ))
+            self.lbl_delta.setToolTip(base)
+        elif self._delta_note:
+            self.lbl_delta.setText(t(self._delta_note, lang))
+            self.lbl_delta.setToolTip("")
+        self.btn_delta.setText(t("cmp.bar_off" if delta else "cmp.bar_ok", lang))
+        self.delta_bar.setVisible(bool(delta or self._delta_note))
+
+    def _drop_delta(self):
+        self._delta_note = ""
+        if clear_delta(self.s, self.src_edit.text().strip()):
+            self.s.save()
+            self.analyze(keep_selection=True)
+        else:
+            self._update_delta_bar()
+
+    def compare_revision(self):
+        folder = self.src_edit.text().strip()
+        if not self.results:
+            return
+        from lyta.ui.compare_dialog import CompareDialog
+
+        dlg = CompareDialog(self, self.s, folder)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        n = apply_delta(self.s, folder, dlg.base, dlg.items, self.results)
+        self._delta_note = ""
+        self.s.save()
+        self.log(t("cmp.bar", self.s.language, n=n, base=dlg.base))
+        self.analyze()
+
+    def show_summary(self):
+        from lyta.ui.compare_dialog import SummaryDialog
+
+        SummaryDialog(self, self.results, self.s).exec()
 
     def _build_empty_page(self) -> QWidget:
         w = QWidget()
@@ -295,8 +365,17 @@ class MainWindow(QMainWindow):
         self.table.doubleClicked.connect(self._on_table_double_clicked)
         lay.addWidget(self.table, 1)
         self.lbl_table_info = QLabel()
-        self.lbl_table_info.setObjectName("TableInfo")
-        lay.addWidget(self.lbl_table_info)
+        self.btn_summary = QPushButton()
+        self.btn_summary.setObjectName("LinkBtn")
+        self.btn_summary.setCursor(Qt.PointingHandCursor)
+        self.btn_summary.clicked.connect(self.show_summary)
+        info = QFrame()
+        info.setObjectName("TableInfo")
+        il = QHBoxLayout(info)
+        il.setContentsMargins(12, 4, 6, 4)
+        il.addWidget(self.lbl_table_info, 1)
+        il.addWidget(self.btn_summary)
+        lay.addWidget(info)
         return f
 
     # ------------------------------------------------------------- side panel
@@ -511,6 +590,16 @@ class MainWindow(QMainWindow):
         self.cb_material = combo(("", "AUTO"), ("", "MS"), ("", "SS"), ("", "AL"), ("", "NONE"))
         self.chk_fl, self.chk_l = SwitchRow(), SwitchRow()
         self.t_card_material = group(page, FieldRow(self.lbl_mat_map, self.cb_material), self.chk_fl, self.chk_l)
+        self.chk_cut = SwitchRow()
+        self.lbl_min_hole, self.lbl_min_edge = QLabel(), QLabel()
+        self.sp_min_hole = spin(decimals=2, minimum=0.1, maximum=3.0, singleStep=0.1, suffix=" × t")
+        self.sp_min_edge = spin(decimals=2, minimum=0.1, maximum=3.0, singleStep=0.1, suffix=" × t")
+        self.t_card_check = group(
+            page,
+            self.chk_cut,
+            FieldRow(self.lbl_min_hole, self.sp_min_hole, wide=False),
+            FieldRow(self.lbl_min_edge, self.sp_min_edge, wide=False),
+        )
         self.lbl_reset, self.lbl_clear_ov = QLabel(), QLabel()
         self.btn_reset_settings, self.btn_clear_ov = QPushButton(), QPushButton()
         self.btn_reset_settings.clicked.connect(self._ask_reset_settings)
@@ -623,6 +712,7 @@ class MainWindow(QMainWindow):
         page.addWidget(self.log_view, 1)
         page = add_page("\ue946")
         self.about_page = AboutPage()
+        self.about_page.updated.connect(self._restart_updated)
         page.addWidget(self.about_page)
         page.addStretch(1)
         self.nav.setCurrentRow(0)
@@ -636,16 +726,21 @@ class MainWindow(QMainWindow):
         ):
             cb.currentIndexChanged.connect(self._on_setting_changed)
         for chk in (
-            self.chk_fl, self.chk_l, self.chk_rfile, self.chk_over, self.chk_backup,
+            self.chk_fl, self.chk_l, self.chk_cut, self.chk_rfile, self.chk_over, self.chk_backup,
             self.chk_bend_mark_angle, self.chk_bend_pdf, self.chk_mark, self.chk_mark_piece, self.chk_mark_proj,
             self.chk_dxf_name_mat, self.chk_dxf_group_thk, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_dxf_display,
         ):
             chk.toggled.connect(self._on_setting_changed)
-        for sp in (self.sp_radius, self.sp_k, self.sp_n, self.sp_mark_h):
+        for sp in (self.sp_radius, self.sp_k, self.sp_n, self.sp_mark_h, self.sp_min_hole, self.sp_min_edge):
             sp.setFixedWidth(110)
             sp.valueChanged.connect(self._on_setting_changed)
         self.ed_mark_proj.textChanged.connect(self._on_setting_changed)
         self.ed_mark_custom.textChanged.connect(self._on_setting_changed)
+
+    def _restart_updated(self, exe: str):
+        self.restart_exe = exe
+        self.settings_dlg.close()
+        self.close()
 
     def _update_tekla_warning(self):
         """Tekla kurulu ama Lyta bağlantısı eksik veya eskiyse başlıkta uyarı simgesi gösterir."""
@@ -767,6 +862,9 @@ class MainWindow(QMainWindow):
         self.btn_qty.setText(t("qty.btn", lang))
         self.btn_qty.setToolTip(t("qty.tip", lang))
         self.btn_settings.setText(t("tab.settings", lang))
+        self.btn_cmp.setText(t("cmp.btn", lang))
+        self.btn_cmp.setToolTip(t("cmp.tip", lang))
+        self.btn_summary.setText(t("sum.title", lang))
         self.settings_dlg.setWindowTitle(f"{APP_SHORT} · {t('tab.settings', lang)}")
 
         # Stat chips & search
@@ -854,6 +952,11 @@ class MainWindow(QMainWindow):
         self.chk_fl.setText(t("set.chk_fl", lang))
         self.chk_l.setText(t("set.chk_l", lang))
         self.chk_l.set_description(t("set.chk_l_tip", lang))
+        self.t_card_check.setText(t("set.card_check", lang))
+        self.chk_cut.setText(t("set.chk_cut", lang))
+        self.chk_cut.set_description(t("set.chk_cut_note", lang))
+        self.lbl_min_hole.setText(t("set.min_hole", lang))
+        self.lbl_min_edge.setText(t("set.min_edge", lang))
         self.t_card_reset.setText(t("set.card_reset", lang))
         self.lbl_reset.setText(t("set.lbl_reset", lang))
         self.lbl_clear_ov.setText(t("set.lbl_clear_ov", lang))
@@ -949,6 +1052,9 @@ class MainWindow(QMainWindow):
         set_combo(self.cb_sec_dim, s.section_dim_mode)
         self.chk_fl.setChecked(s.convert_fl)
         self.chk_l.setChecked(s.convert_l)
+        self.chk_cut.setChecked(s.check_cut)
+        self.sp_min_hole.setValue(s.check_hole_ratio)
+        self.sp_min_edge.setValue(s.check_edge_ratio)
         self.chk_rfile.setChecked(s.radius_from_file)
         self.chk_backup.setChecked(s.backup)
         self.sp_radius.setValue(s.inner_radius)
@@ -1008,6 +1114,9 @@ class MainWindow(QMainWindow):
         s.section_dim_mode = self.cb_sec_dim.currentData()
         s.convert_fl = self.chk_fl.isChecked()
         s.convert_l = self.chk_l.isChecked()
+        s.check_cut = self.chk_cut.isChecked()
+        s.check_hole_ratio = round(self.sp_min_hole.value(), 2)
+        s.check_edge_ratio = round(self.sp_min_edge.value(), 2)
         s.radius_from_file = self.chk_rfile.isChecked()
         s.backup = self.chk_backup.isChecked()
         s.inner_radius = self.sp_radius.value()
@@ -1056,7 +1165,7 @@ class MainWindow(QMainWindow):
         self.s = core.Settings(
             last_source_dir=src, overrides=ovs, language=lang,
             window_geometry=self.s.window_geometry, split_sizes=self.s.split_sizes,
-            tekla_skip=self.s.tekla_skip,
+            tekla_skip=self.s.tekla_skip, deltas=self.s.deltas,
         )
         self._loading = True
         self._apply_settings_to_ui()
@@ -1076,6 +1185,7 @@ class MainWindow(QMainWindow):
         ):
             return
         self.s.overrides.clear()
+        self.s.deltas.clear()
         self.s.save()
         self.analyze(keep_selection=True)
 
@@ -1095,6 +1205,8 @@ class MainWindow(QMainWindow):
             wdg.parentWidget().setVisible(visible)
         self.chk_bend_mark_angle.setEnabled(self.cb_bendline.currentData() != "NONE")
         self.lbl_bd_example.setVisible(bd_on)
+        for sp in (self.sp_min_hole, self.sp_min_edge):
+            sp.parentWidget().setVisible(self.chk_cut.isChecked())
         if bd_on:
             t_mm = 8.0
             bd, label = core.bend_deduction(t_mm, 1.5 * t_mm, self.s)
@@ -1256,6 +1368,10 @@ class MainWindow(QMainWindow):
         if rep.error == "assembly" or not rep.quantities:
             show_warn(self, title, t("qty.assembly" if rep.error == "assembly" else "qty.none", lang))
             return
+        # Liste ne kesileceğini kendisi söyler; revizyon farkıyla üst üste binmesin
+        if clear_delta(self.s, self.src_edit.text().strip()):
+            self._delta_note = "cmp.bar_report"
+            self.analyze(keep_selection=True)
         changed = same = 0
         missing: list[str] = []
         mismatch: list[str] = []
@@ -1315,7 +1431,14 @@ class MainWindow(QMainWindow):
                 self.log(t("log.bad_folder", self.s.language, path=folder))
                 self.lbl_empty.setText(t("log.bad_folder", self.s.language, path=folder))
             return
+        if os.path.normcase(folder) != os.path.normcase(self.s.last_source_dir):
+            self._delta_note = ""
         self.s.last_source_dir = folder
+        delta = active_delta(self.s, folder)
+        if delta and delta.get("stamp") != folder_stamp(folder):
+            clear_delta(self.s, folder)
+            self.s.save()
+            self._delta_note = "cmp.bar_stale"
         files = core.list_nc1(folder)
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
@@ -1326,7 +1449,16 @@ class MainWindow(QMainWindow):
                     self.results.append(core.PartResult(os.path.basename(p), p, core.KIND_ERROR, note=str(ex)))
         finally:
             QApplication.restoreOverrideCursor()
+        saved = (active_delta(self.s, folder) or {}).get("saved") or {}
+        for r in self.results:
+            before = saved.get(core.config._norm_key(r.path))
+            if before and before.get("include", True) and not r.override.include:
+                r.note = t("cmp.not_needed", self.s.language)
+        self._twins = {
+            r.path: ", ".join(x.piece for x in g if x is not r) for g in duplicate_groups(self.results) for r in g
+        }
         self._fill_table(keep_paths=sel_paths)
+        self._update_delta_bar()
         self._update_mark_controls()
         counts = self._counts()
         warn_cnt = sum(1 for r in self.results if r.warnings)
@@ -1411,6 +1543,8 @@ class MainWindow(QMainWindow):
             pdf_path=report.pdf_path,
             pdf_pages=report.pdf_pages,
             overview_path=report.overview_path,
+            summary_path=report.summary_path,
+            make_package=(lambda: self.engine.build_package(report, todo, src_dir)) if report.ok else None,
         )
         dlg.exec()
         if dlg.open_requested and open_folder:
@@ -1427,6 +1561,7 @@ class MainWindow(QMainWindow):
         self.body.setCurrentIndex(1 if self.results else 0)
         self.footer.setVisible(bool(self.results))
         self.btn_qty.setEnabled(bool(self.results))
+        self.btn_cmp.setEnabled(bool(self.results))
 
         self.table.blockSignals(True)
         self.table.setSortingEnabled(False)
@@ -1689,6 +1824,8 @@ class MainWindow(QMainWindow):
                 rows.append((t("part.det_bd", lang), bd_txt))
         if self.preview.geo and self.preview.geo["holes"]:
             rows.append((t("part.det_holes", lang), self._hole_text(self.preview.geo["holes"])))
+        if r.path in self._twins:
+            rows.append((t("part.det_twin", lang), self._twins[r.path]))
         if r.mark_info:
             m_disp = (
                 r.mark_info.get("dxf_text") or r.mark_info["text"]
@@ -2141,6 +2278,13 @@ def main():
     server.newConnection.connect(_incoming)
     server.listen(pipe)
     w.show()
+    if getattr(sys, "frozen", False):
+        QTimer.singleShot(5000, lambda: remove_leftovers(sys.executable))
     if report and not folder_link:
         QTimer.singleShot(0, lambda: w.open_external(report))
-    sys.exit(app.exec())
+    code = app.exec()
+    if w.restart_exe:
+        server.close()
+        # Tek dosyalı exe'nin yeni süreci eskisinin geçici klasörünü kullanmasın
+        subprocess.Popen([w.restart_exe], env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
+    sys.exit(code)

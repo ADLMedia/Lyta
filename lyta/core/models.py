@@ -75,5 +75,6 @@ class ConversionReport:
     dxf_root_dir: str | None = None
     overview_path: str | None = None
     csv_path: str | None = None
+    summary_path: str | None = None
     pdf_path: str | None = None
     pdf_pages: int = 0

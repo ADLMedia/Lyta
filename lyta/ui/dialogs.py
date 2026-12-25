@@ -4,9 +4,11 @@ Lyta UI — Özel bilgi/onay pencereleri ve dönüştürme özet diyaloğu.
 from __future__ import annotations
 
 import os
+import subprocess
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QApplication,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -131,6 +133,8 @@ class ConvertSummaryDialog(QDialog):
         pdf_path: str | None = None,
         pdf_pages: int = 0,
         overview_path: str | None = None,
+        summary_path: str | None = None,
+        make_package=None,
     ):
         super().__init__(parent)
         self.open_requested = False
@@ -157,16 +161,41 @@ class ConvertSummaryDialog(QDialog):
             (overview_path, t("dlg.out_overview")),
             (pdf_path, t("dlg.out_pdf", n=pdf_pages)),
             (csv_path, t("dlg.out_csv")),
+            (summary_path, t("sum.title")),
         ):
             if path:
-                btn = _button(f"{label}  –  {os.path.basename(path)}", lambda _=False, p=path: self._open_file(p))
-                btn.setObjectName("FileLink")
-                content.addWidget(btn)
+                self._add_link(content, label, path)
+        self._links = content
+        self._make_package = make_package
         content.addStretch(1)
 
+        if make_package:
+            self.btn_package = _button(t("pkg.btn"), self._on_package)
+            fl.addWidget(self.btn_package)
         fl.addStretch(1)
         fl.addWidget(_button(t("dlg.open_folder"), self._on_open))
         fl.addWidget(_button(t("dlg.ok"), self.accept, primary=True))
+
+    def _add_link(self, content: QVBoxLayout, label: str, path: str, at: int = -1):
+        btn = _button(f"{label}  –  {os.path.basename(path)}", lambda _=False, p=path: self._open_file(p))
+        btn.setObjectName("FileLink")
+        btn.setToolTip(path)
+        content.insertWidget(at, btn)
+
+    def _on_package(self):
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            path, err = self._make_package(), ""
+        except Exception as ex:  # disk dolu, dosya açık, yetki yok…
+            path, err = "", str(ex)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if err:
+            show_warn(self, t("pkg.done"), t("pkg.error", err=err))
+            return
+        self.btn_package.setEnabled(False)
+        self._add_link(self._links, t("pkg.done"), path, self._links.count() - 1)
+        subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
 
     def _on_open(self):
         self.open_requested = True

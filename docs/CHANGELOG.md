@@ -2,6 +2,25 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [2.0.0] - 2026-12-25
+
+### Revizyon karşılaştırma
+- **Yeni "Karşılaştır..." düğmesi:** Yüklü klasörü eski revizyonla karşılaştırır; yeni, değişen, adedi değişen, poz adı değişen, silinen ve aynı kalan parçaları ayırır. Klasör adında REV yazıyorsa önceki revizyonu kendisi bulur.
+- Değişen parçada ne değiştiği yazar (ebat, kalınlık, malzeme, delik, büküm); eski ve yeni şekil üst üste çizilir.
+- **Yalnız farkları çevir:** Yeni ve değişen parçalar tam adetle, adedi artanlar yalnız fark kadar çevrilir. Bu durum ana ekranda şeritle gösterilir ve tek tıkla kaldırılır. NC1 dosyaları değişirse süzgeç kendiliğinden kalkar.
+- Döndürülmüş parça ve ters çevrilmiş düz sac aynı parça sayılır. Fark listesi CSV olarak kaydedilebilir.
+
+### Kesim öncesi kontrol
+- Kalınlığa göre küçük, kenara veya birbirine çok yakın, kenarı kesen ve üst üste gelen delikler listede uyarıyla gösterilir. Sınırlar Ayarlar › Genel'den değiştirilir.
+- Pozu farklı, şekli aynı parçalar parça panelinde ve malzeme özetinde yazar.
+
+### Malzeme özeti ve gönderim paketi
+- **Malzeme özeti:** Malzeme ve kalınlığa göre adet, net alan, ağırlık, kesim boyu ve delme sayısı. Tablo Excel'e kopyalanabilir; dönüştürmede `malzeme_ozeti.csv` olarak da yazılır.
+- **Gönderim paketi (ZIP):** Dönüştürme bitince kesim dosyaları, büküm föyü, listeler ve resimli parça listesi (PDF) tek dosyada toplanır.
+
+### Güncelleme
+- Hakkında sayfasındaki "Güncelle ve yeniden başlat" yeni sürümü indirir, SHA-256 ile doğrular ve programı yeniler. Bir sorun çıkarsa eski sürüm yerinde kalır.
+
 ## [1.8.0] - 2026-12-25
 
 ### Lazer yazısı
