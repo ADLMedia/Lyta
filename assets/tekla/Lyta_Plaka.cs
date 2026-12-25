@@ -62,7 +62,7 @@ namespace Tekla.Technology.Akit.UserScript
                 Warn(T("\u00d6nce plakalar\u0131 se\u00e7in.", "Select the plates first."));
                 return;
             }
-            if (stale.Count == 0 && !FindStale(profiles, stale)) return;
+            if (stale.Count == 0) FindStale(model, profiles, stale);
             if (stale.Count > 0)
             {
                 Warn(T("\u015eu pozlar\u0131n numaralamas\u0131 g\u00fcncel de\u011fil. Adetler eksik \u00e7\u0131kabilece\u011fi i\u00e7in i\u015flem yap\u0131lmad\u0131. Numaralamay\u0131 \u00e7al\u0131\u015ft\u0131r\u0131p tekrar deneyin:",
@@ -76,11 +76,8 @@ namespace Tekla.Technology.Akit.UserScript
             string folder = Path.Combine(root, stamp);
             Directory.CreateDirectory(folder);
 
-            string failed = "";
-            foreach (string setting in Settings)
-            {
-                if (!Operation.CreateNCFilesFromSelected(setting, folder + "\\")) failed += "\n" + setting;
-            }
+            // Donus degeri kullanilmaz: secimde ayara uymayan parca varsa Tekla false dondurur.
+            foreach (string setting in Settings) Operation.CreateNCFilesFromSelected(setting, folder + "\\");
 
             string[] files = Directory.GetFiles(folder, "*.nc1");
             if (files.Length == 0)
@@ -97,10 +94,6 @@ namespace Tekla.Technology.Akit.UserScript
             {
                 Warn(T("\u015eu pozlar i\u00e7in DSTV dosyas\u0131 olu\u015fmad\u0131:", "No DSTV file was created for these marks:")
                      + "\n" + string.Join(", ", new List<string>(marks.Values).ToArray()));
-            }
-            else if (failed.Length > 0)
-            {
-                Warn(T("Tekla \u015fu NC ayar\u0131nda hata bildirdi:", "Tekla reported an error for this NC setting:") + failed);
             }
 
             // .lyta dosyasini Lyta acar ve bulundugu klasoru yukler
@@ -121,31 +114,46 @@ namespace Tekla.Technology.Akit.UserScript
         }
 
         // Modelde secilenlerle ayni profilden, numarasi guncel olmayan parcalari bulur.
-        // Tekla raporu kullanilir: butun modeli parca parca sormaktan cok daha hizlidir.
-        private static bool FindStale(Dictionary<string, bool> profiles, List<string> stale)
+        // Once Tekla raporu denenir (hizli); rapor calismazsa model parca parca taranir.
+        private static void FindStale(Model model, Dictionary<string, bool> profiles, List<string> stale)
         {
             string report = Path.Combine(Path.GetTempPath(), "Lyta_" + Guid.NewGuid().ToString("N") + ".txt");
             try
             {
-                if (!Operation.CreateReportFromAll(Report, report, "", "", "") || !File.Exists(report))
+                // Sablon yuklenemezse Tekla yine true dondurur; dosyanin varligina bakilir.
+                Operation.CreateReportFromAll(Report, report, "", "", "");
+                if (File.Exists(report))
                 {
-                    Warn(T("Numaralama denetlenemedi: '" + Report + "' raporu \u00e7al\u0131\u015fmad\u0131. Lyta'da Ayarlar > Tekla > Hepsine kur'a bas\u0131n.",
-                           "Numbering could not be checked: the report '" + Report + "' failed. In Lyta use Settings > Tekla > Install to all."));
-                    return false;
+                    foreach (string line in File.ReadAllLines(report, Encoding.Default))
+                    {
+                        string[] cells = line.Split('|');
+                        if (cells.Length >= 4 && cells[0] == "P") AddIfStale(cells[1].Trim(), cells[2].Trim(), profiles, stale);
+                    }
+                    return;
                 }
-                foreach (string line in File.ReadAllLines(report, Encoding.Default))
-                {
-                    string[] cells = line.Split('|');
-                    if (cells.Length < 4 || cells[0] != "P") continue;
-                    string mark = cells[1].Trim();
-                    if (mark.EndsWith("(?)") && profiles.ContainsKey(cells[2].Trim()) && !stale.Contains(mark)) stale.Add(mark);
-                }
-                return true;
             }
             finally
             {
                 File.Delete(report);
             }
+
+            ModelObjectEnumerator parts = model.GetModelObjectSelector().GetAllObjectsWithType(new Type[] { typeof(Part) });
+            while (parts.MoveNext())
+            {
+                Part part = parts.Current as Part;
+                if (part == null) continue;
+                string profile = "";
+                part.GetReportProperty("PROFILE", ref profile);
+                if (!profiles.ContainsKey(profile.Trim())) continue;
+                string mark = "";
+                part.GetReportProperty("PART_POS", ref mark);
+                AddIfStale(mark.Trim(), profile.Trim(), profiles, stale);
+            }
+        }
+
+        private static void AddIfStale(string mark, string profile, Dictionary<string, bool> profiles, List<string> stale)
+        {
+            if (mark.EndsWith("(?)") && profiles.ContainsKey(profile) && !stale.Contains(mark)) stale.Add(mark);
         }
 
         private static string Key(string mark)
