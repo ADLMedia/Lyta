@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QStyledItemDelegate,
     QTableWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -58,11 +59,6 @@ class PartPreview(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         p.fillRect(self.rect(), QColor("#fbfcfe"))
-        p.setPen(QPen(QColor("#eef1f6"), 1))
-        for x in range(0, self.width(), 20):
-            p.drawLine(x, 0, x, self.height())
-        for y in range(0, self.height(), 20):
-            p.drawLine(0, y, self.width(), y)
 
         if not self.geo:
             p.setPen(QColor(C["muted"]))
@@ -323,6 +319,19 @@ def hint(text: str) -> QLabel:
     return l
 
 
+# Windows ile gelen "Segoe MDL2 Assets" simgeleri
+ICON_REFRESH = "\ue72c"
+ICON_FOLDER = "\ued25"
+
+
+def icon_button(glyph: str) -> QToolButton:
+    b = QToolButton()
+    b.setObjectName("IconBtn")
+    b.setText(glyph)
+    b.setCursor(Qt.PointingHandCursor)
+    return b
+
+
 class StatChip(QFrame):
     def __init__(self, label: str, color: str, on_click=None):
         super().__init__()
@@ -331,16 +340,15 @@ class StatChip(QFrame):
         self._active = False
         if on_click is not None:
             self.setCursor(Qt.PointingHandCursor)
-            self.setToolTip(f"{label.capitalize()} filtresini uygula")
         self._apply_style()
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(10, 6, 12, 6)
-        lay.setSpacing(7)
+        lay.setContentsMargins(10, 4, 12, 4)
+        lay.setSpacing(6)
         dot = QLabel()
-        dot.setFixedSize(10, 10)
-        dot.setStyleSheet(f"background: {color}; border-radius: 5px;")
+        dot.setFixedSize(8, 8)
+        dot.setStyleSheet(f"background: {color}; border-radius: 4px;")
         self.value = QLabel("0")
-        self.value.setStyleSheet("font-weight: 700; font-size: 11pt;")
+        self.value.setStyleSheet("font-weight: 700;")
         self.lbl_widget = QLabel(label)
         self.lbl_widget.setStyleSheet(f"color: {C['muted']};")
         self.lbl_widget.setMinimumWidth(self.lbl_widget.fontMetrics().horizontalAdvance(label) + 10)
@@ -359,7 +367,7 @@ class StatChip(QFrame):
         bd = self._color if self._active else C["border"]
         bw = "1.5px" if self._active else "1px"
         self.setStyleSheet(
-            f"StatChip {{ background: {bg}; border: {bw} solid {bd}; border-radius: 8px; }}"
+            f"StatChip {{ background: {bg}; border: {bw} solid {bd}; border-radius: 14px; }}"
             "StatChip:hover { background: #f8fafc; }"
             "StatChip QLabel { border: none; background: transparent; }"
         )
@@ -377,6 +385,9 @@ class StatChip(QFrame):
     def set(self, n: int):
         self.value.setText(str(n))
 
+    def count(self) -> int:
+        return int(self.value.text())
+
 
 class NumItem(QTableWidgetItem):
     """Sayısal sıralama yapan tablo hücresi."""
@@ -390,8 +401,9 @@ class NumItem(QTableWidgetItem):
         except (TypeError, ValueError):
             return super().__lt__(other)
 
-COLS = ["", "Dosya", "Parça", "Tür", "Kalınlık", "Kesim ölçüsü", "Malzeme", "Adet", "Not"]
-QTY_COL = 7
+COLS = ["", "Parça", "Tür", "Kalınlık", "Ebat", "Malzeme", "Adet", "Not"]
+QTY_COL = 6
+NOTE_COL = 7
 
 
 class QtyDelegate(QStyledItemDelegate):

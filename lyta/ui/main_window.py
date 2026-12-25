@@ -16,34 +16,33 @@ from PySide6.QtGui import QAction, QColor, QFont
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QAbstractSpinBox,
     QApplication,
     QButtonGroup,
     QCheckBox,
     QComboBox,
+    QDialog,
     QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMainWindow,
     QMenu,
     QMessageBox,
     QPlainTextEdit,
     QProgressBar,
     QPushButton,
-    QRadioButton,
     QScrollArea,
-    QSizePolicy,
     QSpinBox,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
-    QTabWidget,
-    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -57,13 +56,26 @@ from lyta.core.qty_report import is_folder_link, norm_mark, profile_matches, rea
 from lyta.ui.dialogs import ConvertSummaryDialog, ask_confirm, show_info, show_warn
 from lyta.ui.pages import AboutPage, TeklaPage
 from lyta.ui.theme import C, KIND_COLORS, app_icon, apply_light_palette, build_qss
-from lyta.ui.widgets import COLS, QTY_COL, NumItem, PartPreview, QtyDelegate, StatChip, card, hint
+from lyta.ui.widgets import (
+    COLS,
+    ICON_FOLDER,
+    ICON_REFRESH,
+    NOTE_COL,
+    QTY_COL,
+    NumItem,
+    PartPreview,
+    QtyDelegate,
+    StatChip,
+    card,
+    icon_button,
+)
 
 DEFAULT_DIRS: list[str] = []
 
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, link: str = ""):
+        """link: Tekla makrosunun klasör bağlantısı; verilirse son klasör yerine o yüklenir."""
         super().__init__()
         self.s = core.Settings.load()
         set_language(self.s.language)
@@ -88,24 +100,32 @@ class MainWindow(QMainWindow):
         root.setSpacing(0)
 
         root.addWidget(self._build_header())
+        self._build_settings_dialog()
 
-        body = QWidget()
-        bl = QVBoxLayout(body)
-        bl.setContentsMargins(16, 14, 16, 0)
-        bl.setSpacing(12)
-        bl.addLayout(self._build_stats_row())
-
+        work = QWidget()
+        wl = QVBoxLayout(work)
+        wl.setContentsMargins(16, 12, 16, 12)
+        wl.setSpacing(10)
+        wl.addLayout(self._build_stats_row())
         split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(12)
+        split.setChildrenCollapsible(False)
         split.addWidget(self._build_table_card())
-        split.addWidget(self._build_side_panel())
-        split.setStretchFactor(0, 3)
-        split.setStretchFactor(1, 2)
-        split.setSizes([810, 530])
-        bl.addWidget(split, 1)
-        root.addWidget(body, 1)
-        root.addWidget(self._build_footer())
+        split.addWidget(self._build_part_panel())
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 1)
+        split.setSizes([640, 660])
+        wl.addWidget(split, 1)
 
+        self.body = QStackedWidget()
+        self.body.addWidget(self._build_empty_page())
+        self.body.addWidget(work)
+        root.addWidget(self.body, 1)
+        self.footer = self._build_footer()
+        root.addWidget(self.footer)
+
+        for sp in (*self.findChildren(QAbstractSpinBox), *self.settings_dlg.findChildren(QAbstractSpinBox)):
+            sp.lineEdit().setTextMargins(6, 0, 0, 0)  # QSS padding sayı kutusunun yazısına işlemiyor
         self._apply_settings_to_ui()
         self._retranslate_ui()
         self._loading = False
@@ -115,82 +135,80 @@ class MainWindow(QMainWindow):
         self._update_mark_controls()
         self._update_output_controls()
 
-        start = self.s.last_source_dir if os.path.isdir(self.s.last_source_dir) else ""
-        if start:
-            self.src_edit.setText(start)
-            self.analyze()
+        self.table.setFocus()
+        if link:
+            self.load_qty_report(link)
         else:
-            self._show_preview([])
-            self.log(t("log.start_hint", self.s.language))
+            if os.path.isdir(self.s.last_source_dir):
+                self.src_edit.setText(self.s.last_source_dir)
+            self.analyze()
 
     # ------------------------------------------------------------- header
     def _build_header(self) -> QWidget:
         w = QFrame()
         w.setObjectName("Header")
         lay = QHBoxLayout(w)
-        lay.setContentsMargins(20, 12, 20, 12)
-        lay.setSpacing(10)
+        lay.setContentsMargins(16, 10, 16, 10)
+        lay.setSpacing(8)
 
         icon = QLabel()
-        icon.setPixmap(app_icon().pixmap(32, 32))
+        icon.setPixmap(app_icon().pixmap(26, 26))
         lay.addWidget(icon)
-        tbox = QVBoxLayout()
-        tbox.setSpacing(0)
-        t_lbl = QLabel(APP_NAME)
+        t_lbl = QLabel(APP_SHORT)
         t_lbl.setObjectName("AppTitle")
-        self.lbl_app_sub = QLabel(t("app.subtitle"))
-        self.lbl_app_sub.setObjectName("AppSub")
-        tbox.addWidget(t_lbl)
-        tbox.addWidget(self.lbl_app_sub)
-        lay.addLayout(tbox)
-        lay.addSpacing(20)
+        lay.addWidget(t_lbl)
+        lay.addSpacing(12)
 
-        self.lbl_src_folder = QLabel(t("header.source_folder"))
-        self.lbl_src_folder.setStyleSheet("color:#a9b4c8;")
-        lay.addWidget(self.lbl_src_folder)
         self.src_edit = QLineEdit()
-        self.src_edit.setPlaceholderText(t("header.source_placeholder"))
         self.src_edit.returnPressed.connect(self.analyze)
         lay.addWidget(self.src_edit, 1)
-        self.btn_src_browse = QPushButton(t("header.browse"))
+        self.btn_src_browse = QPushButton()
         self.btn_src_browse.clicked.connect(self.browse_source)
-        self.btn_src_refresh = QPushButton(t("header.refresh"))
-        self.btn_src_refresh.clicked.connect(self.analyze)
-        self.btn_src_open = QPushButton(t("header.open_folder"))
+        self.btn_src_refresh = icon_button(ICON_REFRESH)
+        self.btn_src_refresh.clicked.connect(lambda: self.analyze(keep_selection=True))
+        self.btn_src_open = icon_button(ICON_FOLDER)
         self.btn_src_open.clicked.connect(lambda: self._open_dir(self.src_edit.text().strip()))
-        self.btn_qty = QPushButton(t("qty.btn"))
-        self.btn_qty.setToolTip(t("qty.tip"))
+        self.btn_qty = QPushButton()
         self.btn_qty.clicked.connect(lambda: self.load_qty_report())
-        for b in (self.btn_src_browse, self.btn_src_refresh, self.btn_src_open, self.btn_qty):
-            b.setCursor(Qt.PointingHandCursor)
+        self.btn_settings = QPushButton()
+        self.btn_settings.clicked.connect(self._open_settings)
+        for b in (self.btn_src_browse, self.btn_src_refresh, self.btn_src_open):
             lay.addWidget(b)
+        lay.addSpacing(12)
+        for b in (self.btn_qty, self.btn_settings):
+            lay.addWidget(b)
+        for b in (self.btn_src_browse, self.btn_qty, self.btn_settings):
+            b.setCursor(Qt.PointingHandCursor)
+        return w
 
-        lay.addSpacing(6)
-        self.lbl_std_badge = QLabel("ISO/DIN")
-        self.lbl_std_badge.setObjectName("StdBadge")
-        self.lbl_std_badge.setToolTip(t("header.std_tooltip"))
-        lay.addWidget(self.lbl_std_badge)
-
-        self.cb_lang_hdr = QComboBox()
-        self.cb_lang_hdr.setObjectName("LangCombo")
-        self.cb_lang_hdr.setToolTip(t("header.lang_tooltip"))
-        self.cb_lang_hdr.setCursor(Qt.PointingHandCursor)
-        for code in SUPPORTED_LANGUAGES:
-            self.cb_lang_hdr.addItem(f"{code.upper()} · {LANGUAGE_NAMES[code]}", code)
-        self.cb_lang_hdr.currentIndexChanged.connect(self._on_header_lang_changed)
-        lay.addWidget(self.cb_lang_hdr)
+    def _build_empty_page(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setSpacing(14)
+        self.lbl_empty = QLabel()
+        self.lbl_empty.setObjectName("EmptyText")
+        self.lbl_empty.setAlignment(Qt.AlignCenter)
+        self.lbl_empty.setWordWrap(True)
+        self.btn_empty = QPushButton()
+        self.btn_empty.setObjectName("Primary")
+        self.btn_empty.setCursor(Qt.PointingHandCursor)
+        self.btn_empty.clicked.connect(self.browse_source)
+        lay.addStretch(1)
+        lay.addWidget(self.lbl_empty)
+        lay.addWidget(self.btn_empty, 0, Qt.AlignCenter)
+        lay.addStretch(1)
         return w
 
     # ------------------------------------------------------------- stats
     def _build_stats_row(self) -> QHBoxLayout:
         lay = QHBoxLayout()
         lay.setSpacing(8)
-        self.chip_total = StatChip("dosya", C["accent"], lambda: self._set_filter(None))
-        self.chip_plate = StatChip("düz sac", C["plate"], lambda: self._set_filter(core.KIND_PLATE))
-        self.chip_bent = StatChip("bükümlü", C["bent"], lambda: self._set_filter(core.KIND_BENT))
-        self.chip_warn = StatChip("uyarı", C["warn"], lambda: self._set_filter("WARN"))
-        self.chip_manual = StatChip("kontrol gerekli", C["manual"], lambda: self._set_filter(core.KIND_MANUAL))
-        self.chip_skip = StatChip("atlanacak", C["skip"], lambda: self._set_filter(core.KIND_SKIP))
+        self.chip_total = StatChip("", C["accent"], lambda: self._set_filter(None))
+        self.chip_plate = StatChip("", C["plate"], lambda: self._set_filter(core.KIND_PLATE))
+        self.chip_bent = StatChip("", C["bent"], lambda: self._set_filter(core.KIND_BENT))
+        self.chip_warn = StatChip("", C["warn"], lambda: self._set_filter("WARN"))
+        self.chip_manual = StatChip("", C["manual"], lambda: self._set_filter(core.KIND_MANUAL))
+        self.chip_skip = StatChip("", C["skip"], lambda: self._set_filter(core.KIND_SKIP))
         self._chips_by_filter = {
             None: self.chip_total,
             core.KIND_PLATE: self.chip_plate,
@@ -205,7 +223,6 @@ class MainWindow(QMainWindow):
             lay.addWidget(chip)
         lay.addStretch(1)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("Dosya / parça ara…")
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(220)
         self.search.textChanged.connect(self._apply_filter)
@@ -220,9 +237,6 @@ class MainWindow(QMainWindow):
 
         self.table = QTableWidget(0, len(COLS))
         self.table.setHorizontalHeaderLabels(COLS)
-        self.table.horizontalHeaderItem(QTY_COL).setToolTip(
-            "Adet (düzenlemek için çift tıklayın — 0 yapılırsa çıktı alınmaz)"
-        )
         self.table.verticalHeader().setVisible(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
@@ -237,9 +251,11 @@ class MainWindow(QMainWindow):
         self.table.verticalHeader().setDefaultSectionSize(30)
         hh = self.table.horizontalHeader()
         hh.setHighlightSections(False)
+        hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        hh.setSortIndicatorClearable(False)
         hh.setSectionResizeMode(QHeaderView.Interactive)
         hh.setStretchLastSection(True)
-        for i, wdt in enumerate((26, 115, 80, 118, 62, 125, 115, 58)):
+        for i, wdt in enumerate((28, 90, 78, 68, 92, 100, 46)):
             self.table.setColumnWidth(i, wdt)
         self.table.itemSelectionChanged.connect(self._on_select)
         self.table.itemChanged.connect(self._on_table_item_changed)
@@ -250,29 +266,14 @@ class MainWindow(QMainWindow):
         return f
 
     # ------------------------------------------------------------- side panel
-    def _build_side_panel(self) -> QWidget:
-        f, lay, _ = card()
-        lay.setContentsMargins(0, 0, 0, 0)
-        self.tabs = QTabWidget()
-        self.tabs.setDocumentMode(True)
-        self.tabs.addTab(self._build_part_tab(), "Parça")
-        self.tabs.addTab(self._build_settings_tab(), "Genel ayarlar")
-        self.tabs.addTab(self._build_log_tab(), "İşlem kaydı")
-        self.about_page = AboutPage()
-        self.tabs.addTab(self.about_page, t("tab.about"))
-        lay.addWidget(self.tabs)
-        return f
-
-    def _build_part_tab(self) -> QWidget:
-        inner = QWidget()
-        lay = QVBoxLayout(inner)
-        lay.setContentsMargins(12, 6, 12, 8)
-        lay.setSpacing(5)
+    def _build_part_panel(self) -> QWidget:
+        inner, lay, _ = card()
+        lay.setContentsMargins(14, 10, 14, 12)
 
         self.pv_title = QLabel("—")
-        self.pv_title.setStyleSheet("font-size: 11.5pt; font-weight: 600;")
-        self.btn_sec_outer = QPushButton("Dış ölçü")
-        self.btn_sec_inner = QPushButton("İç ölçü")
+        self.pv_title.setObjectName("PartTitle")
+        self.btn_sec_outer = QPushButton()
+        self.btn_sec_inner = QPushButton()
         self.sec_dim_grp = QButtonGroup(self)
         self.sec_dim_grp.setExclusive(True)
         self.sec_dim_bar = QWidget()
@@ -283,23 +284,15 @@ class MainWindow(QMainWindow):
             btn.setObjectName("SecBtn")
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
-            btn.setToolTip("Kesit A-A ölçülerini sacın dış veya iç yüzeyine göre gösterir")
             btn.clicked.connect(lambda _=False, md=mode: self._set_section_dim_mode(md))
             self.sec_dim_grp.addButton(btn)
             sdl.addWidget(btn)
         self.sec_dim_bar.setVisible(False)
-        self.pv_warn_badge = QLabel("Uyarı")
-        self.pv_warn_badge.setStyleSheet(
-            f"color:{C['warn']}; background:#fef3c7; border:1px solid {C['warn']}; "
-            "border-radius:10px; padding:2px 10px; font-weight:600;"
-        )
-        self.pv_warn_badge.setVisible(False)
         self.pv_kind = QLabel("")
         th = QHBoxLayout()
         th.addWidget(self.pv_title)
         th.addStretch(1)
         th.addWidget(self.sec_dim_bar)
-        th.addWidget(self.pv_warn_badge)
         th.addWidget(self.pv_kind)
         lay.addLayout(th)
 
@@ -313,10 +306,14 @@ class MainWindow(QMainWindow):
         self.pv_details.setTextInteractionFlags(Qt.TextSelectableByMouse)
         lay.addWidget(self.pv_details)
 
-        # Kompakt 2 sütunlu parça bazlı ayarlar kartı
-        self.ov_card, ov_lay, self.ov_title = card(t("part.override_title"))
-        ov_lay.setContentsMargins(12, 7, 12, 7)
-        ov_lay.setSpacing(6)
+        # Parçaya özel ayarlar
+        self.ov_card = QWidget()
+        ov_lay = QVBoxLayout(self.ov_card)
+        ov_lay.setContentsMargins(0, 4, 0, 0)
+        ov_lay.setSpacing(8)
+        self.ov_title = QLabel()
+        self.ov_title.setObjectName("CardTitle")
+        ov_lay.addWidget(self.ov_title)
 
         ov_top = QHBoxLayout()
         ov_top.setSpacing(12)
@@ -331,9 +328,9 @@ class MainWindow(QMainWindow):
         ov_top.addWidget(self.ov_reset)
         ov_lay.addLayout(ov_top)
 
-        ov_form = QFormLayout()
-        ov_form.setHorizontalSpacing(8)
-        ov_form.setVerticalSpacing(5)
+        ov_form = self.ov_form = QFormLayout()
+        ov_form.setHorizontalSpacing(12)
+        ov_form.setVerticalSpacing(8)
 
         qty_mat_row = QHBoxLayout()
         qty_mat_row.setSpacing(6)
@@ -372,6 +369,7 @@ class MainWindow(QMainWindow):
         bd_row.addWidget(self.ov_bd_spin)
         self.lbl_ov_bd = QLabel(t("part.override_bd"))
         ov_form.addRow(self.lbl_ov_bd, bd_row)
+        self.ov_bd_row = bd_row
 
         mk_row = QHBoxLayout()
         mk_row.setSpacing(6)
@@ -401,28 +399,29 @@ class MainWindow(QMainWindow):
         self.ov_mark_edit.editingFinished.connect(self._on_part_override_changed)
         self.ov_reset.clicked.connect(self._reset_selected_overrides)
 
-        sa = QScrollArea()
-        sa.setWidgetResizable(True)
-        sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        sa.setWidget(inner)
-        inner.setStyleSheet(f"background: {C['panel']};")
-        return sa
+        return inner
 
-    def _build_settings_tab(self) -> QWidget:
-        wrap = QWidget()
-        wlay = QVBoxLayout(wrap)
-        wlay.setContentsMargins(10, 4, 10, 8)
-        wlay.setSpacing(4)
-
-        self.sub_tabs = QTabWidget()
-        self.sub_tabs.setObjectName("SubTabs")
-        self.sub_tabs.setDocumentMode(True)
+    def _build_settings_dialog(self):
+        """Ayarlar, işlem kaydı ve Hakkında: solda konu listesi olan ayrı pencere."""
+        self.settings_dlg = QDialog(self)
+        self.settings_dlg.setWindowIcon(app_icon())
+        self.settings_dlg.resize(760, 560)
+        dl = QHBoxLayout(self.settings_dlg)
+        dl.setContentsMargins(0, 0, 0, 0)
+        dl.setSpacing(0)
+        self.nav = QListWidget()
+        self.nav.setObjectName("Nav")
+        self.nav.setFixedWidth(160)
+        self.pages = QStackedWidget()
+        self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
+        dl.addWidget(self.nav)
+        dl.addWidget(self.pages, 1)
 
         def _make_scroll_page() -> tuple[QScrollArea, QVBoxLayout]:
             pg = QWidget()
-            pg.setStyleSheet(f"background: {C['panel']};")
+            pg.setObjectName("Page")
             pl = QVBoxLayout(pg)
-            pl.setContentsMargins(4, 8, 6, 10)
+            pl.setContentsMargins(16, 16, 16, 16)
             pl.setSpacing(10)
             sa = QScrollArea()
             sa.setWidgetResizable(True)
@@ -452,21 +451,7 @@ class MainWindow(QMainWindow):
         self.lbl_standard = QLabel(t("set.standard"))
         loc_form.addRow(self.lbl_standard, self.cb_standard)
 
-        self.cb_unit = QComboBox()
-        self.cb_unit.addItem(t("set.unit_mm"), "MM")
-        self.cb_unit.addItem(t("set.unit_inch_soon"), "INCH")
-        # 3. aşama Imperial: seçenek görünür ama henüz metrik kilitli
-        model_u = self.cb_unit.model()
-        if model_u and hasattr(model_u, "item"):
-            it_in = model_u.item(1)
-            if it_in:
-                it_in.setEnabled(False)
-        self.lbl_unit = QLabel(t("set.unit"))
-        loc_form.addRow(self.lbl_unit, self.cb_unit)
-
         l_loc.addLayout(loc_form)
-        self.lbl_std_hint = hint(t("set.std_hint"))
-        l_loc.addWidget(self.lbl_std_hint)
         l_gen.addWidget(c_loc)
 
         c1, l1, self.t_card_material = card(t("set.card_material"))
@@ -491,9 +476,6 @@ class MainWindow(QMainWindow):
         self.chk_l = QCheckBox(t("set.chk_l"))
         self.chk_l.setToolTip(t("set.chk_l_tip"))
         l1.addWidget(self.chk_l)
-        self.lbl_mat_hint = hint(t("set.mat_hint"))
-        l1.addWidget(self.lbl_mat_hint)
-
         btn_row = QHBoxLayout()
         self.btn_reset_settings = QPushButton(t("set.btn_reset"))
         self.btn_reset_settings.setCursor(Qt.PointingHandCursor)
@@ -504,8 +486,8 @@ class MainWindow(QMainWindow):
         btn_row.addWidget(self.btn_reset_settings)
         btn_row.addWidget(self.btn_clear_ov)
         btn_row.addStretch(1)
-        l1.addLayout(btn_row)
         l_gen.addWidget(c1)
+        l_gen.addLayout(btn_row)
         l_gen.addStretch(1)
 
         # --- Alt sekme 2: Büküm & Kesit ---
@@ -631,11 +613,15 @@ class MainWindow(QMainWindow):
         self.lbl_dxf_text = QLabel(t("set.dxf_text"))
         dxf_form.addRow(self.lbl_dxf_text, self.cb_dxf_text)
 
+        c_files, l_files, self.t_card_files = card(t("set.card_files"))
+        files_form = QFormLayout()
+        files_form.setHorizontalSpacing(14)
         self.cb_dxf_name = QComboBox()
         self.cb_dxf_name.addItem(t("set.dxf_name_det"), "DETAILED")
         self.cb_dxf_name.addItem(t("set.dxf_name_simple"), "SIMPLE")
         self.lbl_dxf_name = QLabel(t("set.dxf_name"))
-        dxf_form.addRow(self.lbl_dxf_name, self.cb_dxf_name)
+        files_form.addRow(self.lbl_dxf_name, self.cb_dxf_name)
+        l_files.addLayout(files_form)
         l_dxf.addLayout(dxf_form)
 
         self.chk_dxf_name_mat = QCheckBox(t("set.chk_dxf_mat"))
@@ -643,18 +629,19 @@ class MainWindow(QMainWindow):
         self.chk_dxf_overview = QCheckBox(t("set.chk_dxf_overview"))
         self.chk_dxf_csv = QCheckBox(t("set.chk_dxf_csv"))
         self.chk_backup = QCheckBox(t("set.chk_backup"))
-        l_dxf.addWidget(self.chk_dxf_name_mat)
-        l_dxf.addWidget(self.chk_dxf_group_thk)
-        l_dxf.addWidget(self.chk_dxf_overview)
-        l_dxf.addWidget(self.chk_dxf_csv)
-        l_dxf.addWidget(self.chk_backup)
+        l_files.addWidget(self.chk_dxf_name_mat)
+        l_files.addWidget(self.chk_dxf_group_thk)
+        l_files.addWidget(self.chk_dxf_overview)
+        l_files.addWidget(self.chk_dxf_csv)
+        self.chk_over = QCheckBox(t("footer.overwrite"))
+        l_files.addWidget(self.chk_over)
+        l_files.addWidget(self.chk_backup)
         self.lbl_dxf_name_example = QLabel("")
         self.lbl_dxf_name_example.setStyleSheet(
             "background:#f8fafc; color:#334155; border:1px solid #e2e8f0; border-radius:6px; padding:6px 8px; font-size:8.5pt;"
         )
-        l_dxf.addWidget(self.lbl_dxf_name_example)
-        self.lbl_dxf_hint = hint(t("set.dxf_hint"))
-        l_dxf.addWidget(self.lbl_dxf_hint)
+        l_files.insertWidget(2, self.lbl_dxf_name_example)
+        l_dxf_pg.addWidget(c_files)
         l_dxf_pg.addWidget(c_dxf)
         l_dxf_pg.addStretch(1)
 
@@ -698,25 +685,24 @@ class MainWindow(QMainWindow):
         )
         self.lbl_mark_example.setWordWrap(True)
         l_mark.addWidget(self.lbl_mark_example)
-        self.lbl_mark_hint = hint(t("set.mark_hint"))
-        l_mark.addWidget(self.lbl_mark_hint)
         l_mark_pg.addWidget(c_mark)
         l_mark_pg.addStretch(1)
 
-        self.sub_tabs.addTab(pg_gen, t("set.sub_general"))
-        self.sub_tabs.addTab(pg_bend, t("set.sub_bend"))
-        self.sub_tabs.addTab(pg_dxf, t("set.sub_output"))
-        self.sub_tabs.addTab(pg_mark, t("set.sub_mark"))
         pg_tekla, l_tekla = _make_scroll_page()
         self.tekla_page = TeklaPage()
         l_tekla.addWidget(self.tekla_page)
         l_tekla.addStretch(1)
-        self.sub_tabs.addTab(pg_tekla, "Tekla")
-        wlay.addWidget(self.sub_tabs)
+        self.log_view = QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.about_page = AboutPage()
+        for page in (pg_gen, pg_bend, pg_dxf, pg_mark, pg_tekla, self.log_view, self.about_page):
+            self.nav.addItem("")
+            self.pages.addWidget(page)
+        self.nav.setCurrentRow(0)
 
         self.cb_lang_set.currentIndexChanged.connect(self._on_settings_lang_changed)
         for wdg in (
-            self.cb_standard, self.cb_unit, self.cb_material, self.cb_bend_mode,
+            self.cb_standard, self.cb_material, self.cb_bend_mode,
             self.cb_method, self.cb_bendline, self.cb_sec_dim,
             self.cb_dxf_geom, self.cb_dxf_cut_layer,
             self.cb_dxf_layer, self.cb_dxf_text, self.cb_dxf_name,
@@ -725,7 +711,7 @@ class MainWindow(QMainWindow):
             wdg.setMinimumContentsLength(12)
             wdg.currentIndexChanged.connect(self._on_setting_changed)
         for wdg in (
-            self.chk_fl, self.chk_l, self.chk_rfile, self.chk_backup,
+            self.chk_fl, self.chk_l, self.chk_rfile, self.chk_over, self.chk_backup,
             self.chk_bend_mark_angle, self.chk_bend_pdf, self.chk_mark, self.chk_mark_piece, self.chk_mark_proj,
             self.chk_dxf_name_mat, self.chk_dxf_group_thk, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_dxf_display,
         ):
@@ -736,100 +722,63 @@ class MainWindow(QMainWindow):
         self.sp_mark_h.valueChanged.connect(self._on_setting_changed)
         self.ed_mark_proj.textChanged.connect(self._on_setting_changed)
         self.ed_mark_custom.textChanged.connect(self._on_setting_changed)
-        return wrap
 
-    def _build_log_tab(self) -> QWidget:
-        w = QWidget()
-        lay = QVBoxLayout(w)
-        lay.setContentsMargins(0, 0, 0, 0)
-        self.log_view = QPlainTextEdit()
-        self.log_view.setReadOnly(True)
-        lay.addWidget(self.log_view)
-        return w
+    def _open_settings(self):
+        self.settings_dlg.show()
+        self.settings_dlg.raise_()
+        self.settings_dlg.activateWindow()
 
     # ------------------------------------------------------------- footer
     def _build_footer(self) -> QWidget:
         w = QFrame()
-        w.setStyleSheet(f"QFrame#Footer {{ background: #ffffff; border-top: 1px solid {C['border']}; }}")
         w.setObjectName("Footer")
-        fl_root = QVBoxLayout(w)
-        fl_root.setContentsMargins(20, 9, 20, 10)
-        fl_root.setSpacing(7)
+        row = QHBoxLayout(w)
+        row.setContentsMargins(16, 10, 16, 10)
+        row.setSpacing(6)
 
-        # Üst satır: Çıktı klasörü hedefi
-        row1 = QHBoxLayout()
-        row1.setSpacing(10)
-        self.lbl_ftr_folder = QLabel(f"<b>{t('footer.folder')}</b>")
-        row1.addWidget(self.lbl_ftr_folder)
-        self.rb_sep = QRadioButton(t("footer.separate"))
-        self.rb_over = QRadioButton(t("footer.overwrite"))
-        grp = QButtonGroup(self)
-        grp.addButton(self.rb_sep)
-        grp.addButton(self.rb_over)
-        row1.addWidget(self.rb_sep)
-        self.out_edit = QLineEdit()
-        self.out_edit.setPlaceholderText("Otomatik: <kaynak>\\Lyta_DXF")
-        self.out_edit.setClearButtonEnabled(True)
-        self.out_edit.setMinimumWidth(280)
-        row1.addWidget(self.out_edit, 1)
-        self.btn_out = QPushButton(t("header.browse"))
-        self.btn_out.setCursor(Qt.PointingHandCursor)
-        self.btn_out.clicked.connect(self.browse_output)
-        self.btn_out_open = QPushButton(t("footer.open"))
-        self.btn_out_open.setCursor(Qt.PointingHandCursor)
-        self.btn_out_open.clicked.connect(lambda: self._open_dir(self._output_dir() or ""))
-        row1.addWidget(self.btn_out)
-        row1.addWidget(self.btn_out_open)
-        row1.addWidget(self.rb_over)
-        fl_root.addLayout(row1)
-
-        # Alt satır: Doğrudan çıktı formatı seçimi (DXF / NC1 / DXF+NC1) + Dönüştür
-        row2 = QHBoxLayout()
-        row2.setSpacing(8)
-        self.lbl_ftr_fmt = QLabel(f"<b>{t('footer.format')}</b>")
-        row2.addWidget(self.lbl_ftr_fmt)
-        self.btn_fmt_dxf = QPushButton(t("footer.fmt_dxf"))
-        self.btn_fmt_nc1 = QPushButton(t("footer.fmt_nc1"))
-        self.btn_fmt_both = QPushButton(t("footer.fmt_both"))
         self.fmt_btn_grp = QButtonGroup(self)
         self.fmt_btn_grp.setExclusive(True)
+        self.btn_fmt_dxf = QPushButton("DXF")
+        self.btn_fmt_nc1 = QPushButton("NC1")
+        self.btn_fmt_both = QPushButton("DXF + NC1")
         for btn, fm in ((self.btn_fmt_dxf, "DXF"), (self.btn_fmt_nc1, "NC1"), (self.btn_fmt_both, "BOTH")):
             btn.setObjectName("SegBtn")
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _=False, f=fm: self._set_output_format(f))
             self.fmt_btn_grp.addButton(btn)
-            row2.addWidget(btn)
+            row.addWidget(btn)
+        row.addSpacing(10)
 
-        self.lbl_out_hint = QLabel("")
-        self.lbl_out_hint.setStyleSheet(f"color: {C['muted']}; font-size: 8.5pt; padding-left: 6px;")
-        row2.addWidget(self.lbl_out_hint, 1)
+        self.out_edit = QLineEdit()
+        self.out_edit.setClearButtonEnabled(True)
+        row.addWidget(self.out_edit, 1)
+        self.btn_out = QPushButton()
+        self.btn_out.setCursor(Qt.PointingHandCursor)
+        self.btn_out.clicked.connect(self.browse_output)
+        row.addWidget(self.btn_out)
+        self.btn_out_open = icon_button(ICON_FOLDER)
+        self.btn_out_open.clicked.connect(lambda: self._open_dir(self._output_dir() or self.src_edit.text().strip()))
+        row.addWidget(self.btn_out_open)
+        row.addSpacing(10)
 
         self.progress = QProgressBar()
         self.progress.setFixedWidth(150)
         self.progress.setTextVisible(False)
         self.progress.setVisible(False)
-        row2.addWidget(self.progress)
-        self.btn_convert = QPushButton("Dönüştür")
+        row.addWidget(self.progress)
+        self.btn_convert = QPushButton()
         self.btn_convert.setObjectName("Primary")
         self.btn_convert.setCursor(Qt.PointingHandCursor)
         self.btn_convert.clicked.connect(self.convert)
-        row2.addWidget(self.btn_convert)
-        fl_root.addLayout(row2)
+        row.addWidget(self.btn_convert)
 
-        self.rb_sep.toggled.connect(self._update_output_controls)
-        self.rb_sep.toggled.connect(self._on_setting_changed)
         self.out_edit.editingFinished.connect(self._on_setting_changed)
         self.out_edit.textChanged.connect(self._on_out_text_changed)
         return w
 
     # ------------------------------------------------------------- language & i18n
-    def _on_header_lang_changed(self):
-        if self._loading:
-            return
-        lang = self.cb_lang_hdr.currentData()
-        if lang and lang != self.s.language:
-            self._switch_language(lang)
+
 
     def _on_settings_lang_changed(self):
         if self._loading:
@@ -841,10 +790,7 @@ class MainWindow(QMainWindow):
     def _switch_language(self, lang: str):
         self._loading = True
         self.s.language = set_language(lang)
-        for cb in (self.cb_lang_hdr, self.cb_lang_set):
-            i = cb.findData(self.s.language)
-            if i >= 0:
-                cb.setCurrentIndex(i)
+        self.cb_lang_set.setCurrentIndex(max(0, self.cb_lang_set.findData(self.s.language)))
         self._retranslate_ui()
         self._loading = False
         self.s.save()
@@ -858,19 +804,15 @@ class MainWindow(QMainWindow):
 
     def _retranslate_ui(self):
         lang = self.s.language
-        std = core.resolve_standard(self.s.drawing_standard, lang)
-        self.setWindowTitle(f"{APP_NAME}  ·  v{APP_VERSION}")
-        self.lbl_app_sub.setText(t("app.subtitle", lang))
-        self.lbl_src_folder.setText(t("header.source_folder", lang))
         self.src_edit.setPlaceholderText(t("header.source_placeholder", lang))
         self.btn_src_browse.setText(t("header.browse", lang))
-        self.btn_src_refresh.setText(t("header.refresh", lang))
-        self.btn_src_open.setText(t("header.open_folder", lang))
+        self.btn_empty.setText(t("header.browse", lang))
+        self.btn_src_refresh.setToolTip(t("header.refresh", lang))
+        self.btn_src_open.setToolTip(t("header.open_folder", lang))
         self.btn_qty.setText(t("qty.btn", lang))
         self.btn_qty.setToolTip(t("qty.tip", lang))
-        self.cb_lang_hdr.setToolTip(t("header.lang_tooltip", lang))
-        self.lbl_std_badge.setText(f"{std.short_label} · {std.paper_size}")
-        self.lbl_std_badge.setToolTip(t("header.std_tooltip", lang))
+        self.btn_settings.setText(t("tab.settings", lang))
+        self.settings_dlg.setWindowTitle(f"{APP_SHORT} · {t('tab.settings', lang)}")
 
         # Stat chips & search
         self.chip_total.set_label(t("chip.total", lang))
@@ -884,37 +826,31 @@ class MainWindow(QMainWindow):
         # Table headers
         self.table.setHorizontalHeaderLabels([
             "",
-            t("col.file", lang),
             t("col.piece", lang),
-            t("col.profile", lang),
+            t("col.kind", lang),
             t("col.thickness", lang),
             t("col.size", lang),
             t("col.material", lang),
             t("col.qty", lang),
-            t("col.status", lang),
+            t("col.note", lang),
         ])
         if self.table.horizontalHeaderItem(QTY_COL):
+            self.table.horizontalHeaderItem(QTY_COL).setTextAlignment(Qt.AlignCenter)
             self.table.horizontalHeaderItem(QTY_COL).setToolTip(t("col.qty_tooltip", lang))
 
-        # Main tabs & Settings sub-tabs
-        self.tabs.setTabText(0, t("tab.part", lang))
-        self.tabs.setTabText(1, t("tab.settings", lang))
-        self.tabs.setTabText(2, t("tab.log", lang))
-        self.tabs.setTabText(3, t("tab.about", lang))
+        # Settings topics
+        for i, key in enumerate((
+            "set.sub_general", "set.sub_bend", "set.sub_output", "set.sub_mark", "", "tab.log", "tab.about",
+        )):
+            self.nav.item(i).setText(t(key, lang) if key else "Tekla")
         self.tekla_page.retranslate()
         self.about_page.retranslate()
-        self.sub_tabs.setTabText(0, t("set.sub_general", lang))
-        self.sub_tabs.setTabText(1, t("set.sub_bend", lang))
-        self.sub_tabs.setTabText(2, t("set.sub_output", lang))
-        self.sub_tabs.setTabText(3, t("set.sub_mark", lang))
 
         # Part tab
         self.btn_sec_outer.setText(t("part.outer_dim", lang))
         self.btn_sec_inner.setText(t("part.inner_dim", lang))
         for btn in (self.btn_sec_outer, self.btn_sec_inner):
             btn.setToolTip(t("part.sec_dim_tooltip", lang))
-        self.pv_warn_badge.setText(t("part.warn_badge", lang))
-        self.ov_title.setText(t("part.override_title", lang))
         self.ov_include.setText(t("part.override_include", lang))
         self.ov_flip.setText(t("part.override_flip", lang))
         self.ov_flip.setToolTip(t("part.override_flip_tooltip", lang))
@@ -950,13 +886,8 @@ class MainWindow(QMainWindow):
         self.t_card_locale.setText(t("set.card_locale", lang))
         self.lbl_lang_set.setText(t("set.language", lang))
         self.lbl_standard.setText(t("set.standard", lang))
-        self.lbl_unit.setText(t("set.unit", lang))
-        self.lbl_std_hint.setText(t("set.std_hint", lang))
         _relabel_combo(self.cb_standard, (
             ("AUTO", "set.std_auto"), ("ISO_DIN", "set.std_iso"), ("ASME", "set.std_asme"),
-        ))
-        _relabel_combo(self.cb_unit, (
-            ("MM", "set.unit_mm"), ("INCH", "set.unit_inch_soon"),
         ))
         self.t_card_material.setText(t("set.card_material", lang))
         self.lbl_mat_map.setText(t("set.mat_map", lang))
@@ -967,7 +898,6 @@ class MainWindow(QMainWindow):
         self.chk_fl.setText(t("set.chk_fl", lang))
         self.chk_l.setText(t("set.chk_l", lang))
         self.chk_l.setToolTip(t("set.chk_l_tip", lang))
-        self.lbl_mat_hint.setText(t("set.mat_hint", lang))
         self.btn_reset_settings.setText(t("set.btn_reset", lang))
         self.btn_clear_ov.setText(t("set.btn_clear_ov", lang))
 
@@ -999,6 +929,8 @@ class MainWindow(QMainWindow):
 
         # Settings: 3. Output & DXF
         self.t_card_dxf.setText(t("set.card_dxf", lang))
+        self.t_card_files.setText(t("set.card_files", lang))
+        self.chk_over.setText(t("footer.overwrite", lang))
         self.lbl_dxf_geom.setText(t("set.dxf_geom", lang))
         _relabel_combo(self.cb_dxf_geom, (("LINE_ARC", "set.dxf_geom_line"), ("LWPOLYLINE", "set.dxf_geom_poly")))
         self.lbl_dxf_cut_layer.setText(t("set.dxf_cut_layer", lang))
@@ -1013,7 +945,6 @@ class MainWindow(QMainWindow):
         self.chk_dxf_overview.setText(t("set.chk_dxf_overview", lang))
         self.chk_dxf_csv.setText(t("set.chk_dxf_csv", lang))
         self.chk_backup.setText(t("set.chk_backup", lang))
-        self.lbl_dxf_hint.setText(t("set.dxf_hint", lang))
 
         # Settings: 4. Marking
         self.t_card_mark.setText(t("set.card_mark", lang))
@@ -1024,18 +955,10 @@ class MainWindow(QMainWindow):
         self.lbl_mark_custom.setText(t("set.mark_custom", lang))
         self.ed_mark_custom.setPlaceholderText(t("set.mark_custom_ph", lang))
         self.lbl_mark_h.setText(t("set.mark_height", lang))
-        self.lbl_mark_hint.setText(t("set.mark_hint", lang))
 
         # Footer
-        self.lbl_ftr_folder.setText(f"<b>{t('footer.folder', lang)}</b>")
-        self.rb_sep.setText(t("footer.separate", lang))
-        self.rb_over.setText(t("footer.overwrite", lang))
         self.btn_out.setText(t("header.browse", lang))
-        self.btn_out_open.setText(t("footer.open", lang))
-        self.lbl_ftr_fmt.setText(f"<b>{t('footer.format', lang)}</b>")
-        self.btn_fmt_dxf.setText(t("footer.fmt_dxf", lang))
-        self.btn_fmt_nc1.setText(t("footer.fmt_nc1", lang))
-        self.btn_fmt_both.setText(t("footer.fmt_both", lang))
+        self.btn_out_open.setToolTip(t("header.open_folder", lang))
         self._update_convert_btn_text()
 
     # ------------------------------------------------------------- settings sync
@@ -1046,10 +969,8 @@ class MainWindow(QMainWindow):
             i = cb.findData(val)
             cb.setCurrentIndex(max(0, i))
 
-        set_combo(self.cb_lang_hdr, s.language)
         set_combo(self.cb_lang_set, s.language)
         set_combo(self.cb_standard, s.drawing_standard)
-        set_combo(self.cb_unit, s.unit_system)
         set_combo(self.cb_material, s.material_mode)
         if not s.unfold_l:
             bm = "SKIP_MANUAL"
@@ -1070,8 +991,7 @@ class MainWindow(QMainWindow):
         self.sp_radius.setValue(s.inner_radius)
         self.sp_k.setValue(s.k_factor)
         self.sp_n.setValue(s.t_factor)
-        self.rb_sep.setChecked(s.separate_output)
-        self.rb_over.setChecked(not s.separate_output)
+        self.chk_over.setChecked(not s.separate_output)
         self.out_edit.setText(s.output_dir)
         self.chk_mark.setChecked(s.mark_enabled)
         self.chk_mark_piece.setChecked(s.mark_include_piece)
@@ -1110,7 +1030,6 @@ class MainWindow(QMainWindow):
         s = self.s
         s.language = self.cb_lang_set.currentData() or s.language
         s.drawing_standard = self.cb_standard.currentData() or "AUTO"
-        s.unit_system = self.cb_unit.currentData() or "MM"
         s.material_mode = self.cb_material.currentData()
         bm = self.cb_bend_mode.currentData()
         if bm == "SKIP_MANUAL":
@@ -1131,7 +1050,7 @@ class MainWindow(QMainWindow):
         s.inner_radius = self.sp_radius.value()
         s.k_factor = self.sp_k.value()
         s.t_factor = self.sp_n.value()
-        s.separate_output = self.rb_sep.isChecked()
+        s.separate_output = not self.chk_over.isChecked()
         s.output_dir = self.out_edit.text().strip()
         s.bend_mark_angle = self.chk_bend_mark_angle.isChecked()
         s.export_bend_pdf = self.chk_bend_pdf.isChecked()
@@ -1157,8 +1076,6 @@ class MainWindow(QMainWindow):
         if self._loading:
             return
         self._read_settings_from_ui()
-        std = core.resolve_standard(self.s.drawing_standard, self.s.language)
-        self.lbl_std_badge.setText(f"{std.short_label} · {std.paper_size}")
         self._update_bend_controls()
         self._update_mark_controls()
         self._update_output_controls()
@@ -1192,35 +1109,21 @@ class MainWindow(QMainWindow):
 
     def _update_bend_controls(self):
         bm = self.cb_bend_mode.currentData()
-        sec_only = bm == "SECTION_ONLY"
         bd_on = bm == "UNFOLD_BD"
         method = self.cb_method.currentData()
         uses_r = method in ("DIN6935", "KFACTOR")
 
-        self.cb_method.setEnabled(bd_on)
-        self.lbl_method.setEnabled(bd_on)
-        self.cb_bendline.setEnabled(True)
+        for wdg, visible in (
+            (self.cb_method, bd_on),
+            (self.radius_row_widget, bd_on and uses_r),
+            (self.sp_k, bd_on and method == "KFACTOR"),
+            (self.sp_n, bd_on and method == "TFACTOR"),
+        ):
+            self.bend_form.setRowVisible(wdg, visible)
+        self.sp_radius.setEnabled(not self.chk_rfile.isChecked())
         self.chk_bend_mark_angle.setEnabled(self.cb_bendline.currentData() != "NONE")
-        self.bend_form.setRowVisible(self.radius_row_widget, uses_r)
-        self.chk_rfile.setEnabled(bd_on and uses_r)
-        self.sp_radius.setEnabled(bd_on and uses_r and not self.chk_rfile.isChecked())
-        self.lbl_radius.setEnabled(bd_on and uses_r)
-
-        self.bend_form.setRowVisible(self.sp_k, method == "KFACTOR")
-        self.sp_k.setEnabled(bd_on and method == "KFACTOR")
-        self.lbl_k.setEnabled(bd_on and method == "KFACTOR")
-
-        self.bend_form.setRowVisible(self.sp_n, method == "TFACTOR")
-        self.sp_n.setEnabled(bd_on and method == "TFACTOR")
-        self.lbl_n.setEnabled(bd_on and method == "TFACTOR")
-
-        if sec_only:
-            self.lbl_bd_example.setText(f"<b>{t('set.bend_mode_3view')}</b>")
-        elif bm == "UNFOLD_NO_BD":
-            self.lbl_bd_example.setText(f"<b>{t('set.bend_mode_nobd')}</b>")
-        elif bm == "SKIP_MANUAL":
-            self.lbl_bd_example.setText(f"<b>{t('set.bend_mode_skip')}</b>")
-        else:
+        self.lbl_bd_example.setVisible(bd_on)
+        if bd_on:
             t_mm = 8.0
             bd, label = core.bend_deduction(t_mm, 1.5 * t_mm, self.s)
             self.lbl_bd_example.setText(
@@ -1230,9 +1133,11 @@ class MainWindow(QMainWindow):
 
     def _update_mark_controls(self):
         on = self.chk_mark.isChecked()
-        for wdg in (self.chk_mark_piece, self.chk_mark_proj, self.ed_mark_custom, self.sp_mark_h):
-            wdg.setEnabled(on)
-        self.ed_mark_proj.setEnabled(on and self.chk_mark_proj.isChecked())
+        self.chk_mark_piece.setVisible(on)
+        self.chk_mark_proj.setVisible(on)
+        self.mark_form.setRowVisible(self.ed_mark_proj, on and self.chk_mark_proj.isChecked())
+        self.mark_form.setRowVisible(self.ed_mark_custom, on)
+        self.mark_form.setRowVisible(self.sp_mark_h, on)
 
         lang = self.s.language
         folder = self.src_edit.text().strip() if hasattr(self, "src_edit") else ""
@@ -1242,9 +1147,8 @@ class MainWindow(QMainWindow):
         else:
             self.ed_mark_proj.setPlaceholderText(t("set.mark_proj_ph", lang))
 
-        if not on:
-            self.lbl_mark_example.setText(t("set.mark_off_msg", lang))
-        else:
+        self.lbl_mark_example.setVisible(on)
+        if on:
             use_tr = self._current_fmt() in ("DXF", "BOTH")
             sample = core.build_mark_text(
                 "PLK\\1", folder or "PROJE_ADI", self.s, core.PartOverride(), preserve_turkish=use_tr
@@ -1271,31 +1175,21 @@ class MainWindow(QMainWindow):
     def _update_convert_btn_text(self):
         c = self._counts()
         n = c[core.KIND_PLATE] + c[core.KIND_BENT]
-        fmt = self._current_fmt()
-        pref = "DXF" if fmt == "DXF" else ("NC1" if fmt == "NC1" else "DXF + NC1")
         verb = t("footer.convert", self.s.language)
-        self.btn_convert.setText(f"{pref} {verb}  ({n})" if n else f"{pref} {verb}")
+        self.btn_convert.setText(f"{verb} ({n})" if n else verb)
         self.btn_convert.setEnabled(n > 0)
 
     def _update_output_controls(self):
         fmt = self._current_fmt()
-        is_dxf_only = fmt == "DXF"
         has_dxf = fmt in ("DXF", "BOTH")
         has_nc1 = fmt in ("NC1", "BOTH")
 
-        self.rb_over.setVisible(not is_dxf_only)
-        if is_dxf_only:
-            self.rb_over.setEnabled(False)
-            if self.rb_over.isChecked():
-                self.rb_sep.blockSignals(True)
-                self.rb_over.blockSignals(True)
-                self.rb_sep.setChecked(True)
-                self.rb_sep.blockSignals(False)
-                self.rb_over.blockSignals(False)
-        else:
-            self.rb_over.setEnabled(True)
-
-        sep = self.rb_sep.isChecked()
+        self.chk_over.setEnabled(has_nc1)
+        if not has_nc1 and self.chk_over.isChecked():
+            self.chk_over.blockSignals(True)
+            self.chk_over.setChecked(False)
+            self.chk_over.blockSignals(False)
+        sep = not self.chk_over.isChecked()
         for wdg in (self.cb_dxf_geom, self.cb_dxf_cut_layer, self.lbl_dxf_geom, self.lbl_dxf_cut_layer,
                     self.cb_dxf_layer, self.cb_dxf_text, self.cb_dxf_name,
                     self.lbl_dxf_layer, self.lbl_dxf_text, self.lbl_dxf_name,
@@ -1305,41 +1199,28 @@ class MainWindow(QMainWindow):
         self.chk_dxf_display.setEnabled(has_dxf)
 
         lang = self.s.language
-        if hasattr(self, "lbl_dxf_name_example"):
-            if self.cb_dxf_name.currentData() == "SIMPLE":
-                ex_name = "PLK_1.dxf"
-            elif self.chk_dxf_name_mat.isChecked():
-                ex_name = "PLK_1_MS_8mm_x2.dxf"
-            else:
-                ex_name = "PLK_1_8mm_x2.dxf"
-            if self.chk_dxf_group_thk.isChecked():
-                self.lbl_dxf_name_example.setText(t("set.dxf_example_group", lang, ex=ex_name))
-            else:
-                self.lbl_dxf_name_example.setText(t("set.dxf_example_flat", lang, ex=ex_name))
-            self.lbl_dxf_name_example.setEnabled(has_dxf)
+        if self.cb_dxf_name.currentData() == "SIMPLE":
+            ex_name = "PLK_1.dxf"
+        elif self.chk_dxf_name_mat.isChecked():
+            ex_name = "PLK_1_MS_8mm_x2.dxf"
+        else:
+            ex_name = "PLK_1_8mm_x2.dxf"
+        ex_key = "set.dxf_example_group" if self.chk_dxf_group_thk.isChecked() else "set.dxf_example_flat"
+        self.lbl_dxf_name_example.setText(t(ex_key, lang, ex=ex_name))
+        self.lbl_dxf_name_example.setVisible(has_dxf)
 
         sub_dir = default_output_folder(fmt, self.s.language)
-        self.out_edit.setPlaceholderText(t("footer.auto_placeholder", lang, sub=sub_dir))
+        self.out_edit.setPlaceholderText(
+            t("footer.auto_placeholder", lang, sub=sub_dir) if sep else t("footer.over_placeholder", lang)
+        )
         self.out_edit.setEnabled(sep)
         self.btn_out.setEnabled(sep)
-        self.btn_out_open.setEnabled(sep)
-        self.chk_backup.setEnabled((not sep) and has_nc1)
-        if hasattr(self, "lbl_out_hint"):
-            thk_tag = t("footer.hint_thk_tag", lang) if (has_dxf and self.chk_dxf_group_thk.isChecked()) else ""
-            if fmt == "DXF":
-                self.lbl_out_hint.setText(t("footer.hint_dxf", lang, tag=thk_tag))
-            elif fmt == "NC1":
-                self.lbl_out_hint.setText(t("footer.hint_nc1", lang))
-            else:
-                self.lbl_out_hint.setText(
-                    t("footer.hint_both_sep", lang, tag=thk_tag) if sep else t("footer.hint_both_over", lang, tag=thk_tag)
-                )
-        if hasattr(self, "btn_convert"):
-            self._update_convert_btn_text()
+        self.chk_backup.setVisible(not sep)
+        self._update_convert_btn_text()
 
     def _output_dir(self) -> str | None:
         fmt = self._current_fmt()
-        if fmt != "DXF" and not self.rb_sep.isChecked():
+        if fmt != "DXF" and self.chk_over.isChecked():
             return None
         txt = self.out_edit.text().strip()
         if txt:
@@ -1453,6 +1334,7 @@ class MainWindow(QMainWindow):
             )
 
     def analyze(self, keep_selection: bool = False):
+        self._reanalyze_timer.stop()
         folder = self.src_edit.text().strip()
         sel_paths = [r.path for r in self._selected_results()] if keep_selection else []
         self.results = []
@@ -1462,6 +1344,7 @@ class MainWindow(QMainWindow):
             self._fill_table()
             if folder:
                 self.log(t("log.bad_folder", self.s.language, path=folder))
+                self.lbl_empty.setText(t("log.bad_folder", self.s.language, path=folder))
             return
         self.s.last_source_dir = folder
         files = core.list_nc1(folder)
@@ -1584,6 +1467,12 @@ class MainWindow(QMainWindow):
             keep_paths = [r.path for r in self._selected_results()] if keep_selection else []
         keep_set = set(keep_paths)
 
+        has_dir = os.path.isdir(self.src_edit.text().strip())
+        self.lbl_empty.setText(t("empty.no_files" if has_dir else "empty.pick", self.s.language))
+        self.body.setCurrentIndex(1 if self.results else 0)
+        self.footer.setVisible(bool(self.results))
+        self.btn_qty.setEnabled(bool(self.results))
+
         self.table.blockSignals(True)
         self.table.setSortingEnabled(False)
         self.table.setRowCount(len(self.results))
@@ -1625,26 +1514,26 @@ class MainWindow(QMainWindow):
 
             cells = [
                 it0,
-                QTableWidgetItem(r.filename),
-                QTableWidgetItem(r.piece),
+                QTableWidgetItem(r.piece or r.filename),
                 QTableWidgetItem(kind_txt),
                 NumItem(core.fmt_thk(r.thickness) if r.thickness else "", r.thickness),
                 NumItem(r.size_text, r.length * r.width),
                 QTableWidgetItem(
-                    f"{r.material_new}  ({r.material_old})" if r.material_new and r.material_new != r.material_old
+                    f"{r.material_new} ({r.material_old})" if r.material_new and r.material_new != r.material_old
                     else r.material_old
                 ),
                 qty_item,
-                QTableWidgetItem(r.note),
+                QTableWidgetItem(self._note_text(r)),
             ]
-            cells[3].setForeground(QColor(color))
-            cells[3].setFont(bold)
-            cells[8].setToolTip(r.note)
+            cells[1].setToolTip(r.filename)
+            cells[2].setForeground(QColor(color))
+            cells[2].setToolTip(r.profile)
+            cells[NOTE_COL].setToolTip(r.note)
             if r.warnings:
-                cells[8].setForeground(QColor(C["warn"]))
+                cells[NOTE_COL].setForeground(QColor(C["warn"]))
             if r.kind == core.KIND_SKIP:
                 for idx_c, c in enumerate(cells[1:], 1):
-                    if idx_c == 3:
+                    if idx_c == 2:
                         c.setForeground(QColor(color))
                     elif idx_c == QTY_COL and r.override.qty is not None:
                         c.setForeground(QColor(C["manual"]))
@@ -1657,6 +1546,13 @@ class MainWindow(QMainWindow):
                     it.setFlags(it.flags() & ~Qt.ItemIsEditable)
                 self.table.setItem(row, col, it)
         self.table.setSortingEnabled(True)
+        has_notes = any(self._note_text(r) for r in self.results)
+        self.table.setColumnHidden(NOTE_COL, not has_notes)
+        hh = self.table.horizontalHeader()
+        hh.setStretchLastSection(has_notes)
+        hh.setSectionResizeMode(1, QHeaderView.Interactive if has_notes else QHeaderView.Stretch)
+        if has_notes:
+            self.table.setColumnWidth(1, 90)
 
         c = self._counts()
         warn_cnt = sum(1 for r in self.results if r.warnings)
@@ -1666,6 +1562,15 @@ class MainWindow(QMainWindow):
         self.chip_warn.set(warn_cnt)
         self.chip_manual.set(c[core.KIND_MANUAL] + c[core.KIND_ERROR])
         self.chip_skip.set(c[core.KIND_SKIP])
+        # Listeyi daraltmayan (0 veya tümü olan) filtreler gösterilmez; uyarılar her zaman görünür
+        total = len(self.results)
+        for kind, chip in self._chips_by_filter.items():
+            n = chip.count()
+            must = kind in ("WARN", core.KIND_MANUAL)
+            chip.setVisible(kind is not None and n > 0 and (must or n < total))
+        self.chip_total.setVisible(any(not ch.isHidden() for k, ch in self._chips_by_filter.items() if k is not None))
+        if self.filter_kind is not None and self._chips_by_filter[self.filter_kind].isHidden():
+            self._set_filter(None)
         self._update_convert_btn_text()
         self._apply_filter()
 
@@ -1689,13 +1594,17 @@ class MainWindow(QMainWindow):
         self.table.blockSignals(False)
         self._show_preview(self._selected_results())
 
+    @staticmethod
+    def _note_text(r: core.PartResult) -> str:
+        """Yalnızca kullanıcının bilmesi gereken not: uyarılar ve parçanın neden dönüştürülmediği."""
+        if r.warnings:
+            return " · ".join(r.warnings)
+        return "" if r.kind in (core.KIND_PLATE, core.KIND_BENT) else r.note
+
     def _set_filter(self, kind):
         self.filter_kind = kind
-        if hasattr(self, "filter_buttons") and kind in self.filter_buttons:
-            self.filter_buttons[kind].setChecked(True)
-        if hasattr(self, "_chips_by_filter"):
-            for k, ch in self._chips_by_filter.items():
-                ch.set_active(k == kind)
+        for k, ch in self._chips_by_filter.items():
+            ch.set_active(k == kind)
         self._apply_filter()
 
     def _apply_filter(self):
@@ -1732,11 +1641,10 @@ class MainWindow(QMainWindow):
     def _show_preview(self, sel: list[core.PartResult]):
         if not sel:
             self.preview.set_part(None)
-            self.pv_title.setText("—")
+            self.pv_title.setText("")
             self.sec_dim_bar.setVisible(False)
-            self.pv_warn_badge.setVisible(False)
-            self.pv_kind.setText("")
-            self.pv_details.setText("")
+            self.pv_kind.setVisible(False)
+            self.pv_details.setVisible(False)
             self._populate_override_card([])
             return
 
@@ -1750,11 +1658,11 @@ class MainWindow(QMainWindow):
         self.preview.set_part(r, vector_preview=vec_pv, dim_mode=dim_mode, lang=lang)
         kind_txt = t(f"kind.{r.kind}", lang)
         color = KIND_COLORS[r.kind]
-        title = r.piece or r.filename
+        title = f"{r.piece or r.filename}  ·  {r.profile}" if r.profile else r.piece or r.filename
         if len(sel) > 1:
             title = f"{title}  {t('part.more_parts', lang, n=len(sel) - 1)}"
         self.pv_title.setText(title)
-        self.pv_warn_badge.setVisible(bool(r.warnings))
+        self.pv_kind.setVisible(True)
         self.pv_kind.setText(kind_txt)
         self.pv_kind.setStyleSheet(
             f"color:{color}; border:1px solid {color}; border-radius:10px; padding:2px 10px; font-weight:600;"
@@ -1766,22 +1674,8 @@ class MainWindow(QMainWindow):
                 f"<span style='color:{C['warn']}; font-weight:600'>{t('part.det_warn', lang)}</span>",
                 f"<span style='color:#92400e; font-weight:600'>{w_txt}</span>",
             ))
-        mat_txt = f"{r.material_new} ({r.material_old})" if r.material_new and r.material_new != r.material_old else r.material_old
-        if r.override.qty is not None:
-            orig_note = t("part.det_orig", lang, orig=r.qty_orig or "1")
-            if core.parse_qty_int(r.qty, default=0) <= 0:
-                qty_disp = f"<b style='color:{C['manual']}'>{t('part.det_qty_zero', lang)}</b> <span style='color:{C['muted']}'>({orig_note})</span>"
-            else:
-                qty_disp = f"<b style='color:{C['accent']}'>{r.qty}</b> <span style='color:{C['muted']}'>({orig_note})</span>"
-        else:
-            qty_disp = f"<b>{r.qty or '1'}</b>"
-        rows += [
-            (t("part.det_file_prof", lang), f"<b>{r.filename}</b>  ·  {r.profile or '—'}"),
-            (t("part.det_mat_qty", lang), f"{mat_txt or '—'}  ·  {qty_disp}"),
-        ]
         if r.bend_info:
             bi = r.bend_info
-            sec_d = core.compute_bend_section_data(r, dim_mode=dim_mode)
             if bi.get("source") == "KA":
                 bends_list = bi.get("bends") or []
                 ka_src_lbl = (
@@ -1824,34 +1718,7 @@ class MainWindow(QMainWindow):
                     if bd_is_zero
                     else f"{bi['bd']:g} mm  ({bi['bd_label']}, {bi['bd_source']})"
                 )
-                legs_txt = t("part.det_legs", lang, v=core.fmt_mm(bi["leg_v"]), u=core.fmt_mm(bi["leg_u"]))
-                rows += [
-                    (
-                        t("part.det_cut_size", lang),
-                        f"<b>{core.fmt_mm(bi['length'])} × {core.fmt_mm(bi['w'])} mm</b>, t = {core.fmt_thk(bi['t'])} mm  "
-                        f"<span style='color:{C['muted']}'>({legs_txt})</span>",
-                    ),
-                    (t("part.det_bd", lang), bd_txt),
-                    (
-                        t("part.det_bend_hole", lang),
-                        f"{t('part.det_from_bot', lang, y=core.fmt_mm(bi['y_bend']))}  ·  "
-                        f"{t('part.det_hole_flipped', lang) if bi['flipped'] else t('part.det_hole_normal', lang)}",
-                    ),
-                ]
-            if sec_d:
-                p_ch = sec_d["primary_chain"]
-                s_ch = sec_d["secondary_chain"]
-                p_lbl = t(f"part.edge_{p_ch['edge_key']}", lang) if p_ch.get("edge_key") else p_ch["label"]
-                ch_txt = " + ".join(core.fmt_mm(v) for v in p_ch["segments"]) + f" mm ({p_lbl})"
-                if s_ch:
-                    s_lbl = t(f"part.edge_{s_ch['edge_key']}", lang) if s_ch.get("edge_key") else s_ch["label"]
-                    ch_txt += "<br>" + " + ".join(core.fmt_mm(v) for v in s_ch["segments"]) + f" mm ({s_lbl})"
-                rows.append((t("part.det_backgauge", lang), ch_txt))
-                mode_s = t("pdf.sec_foot_inner", lang) if dim_mode == "INNER" else t("pdf.sec_foot_outer", lang)
-                leg_str = " / ".join(core.fmt_mm(sg["length"]) for sg in sec_d["section"]["segments"])
-                rows.append((t("part.det_sec_legs", lang), f"<b>{leg_str} mm</b> ({mode_s})"))
-        elif r.size_text:
-            rows.append((t("part.det_cut_size", lang), f"<b>{r.size_text} mm</b>, t = {core.fmt_thk(r.thickness)} mm"))
+                rows.append((t("part.det_bd", lang), bd_txt))
         if r.mark_info:
             m_disp = (
                 r.mark_info.get("dxf_text") or r.mark_info["text"]
@@ -1859,7 +1726,7 @@ class MainWindow(QMainWindow):
                 else r.mark_info["text"]
             )
             rows.append((t("part.det_mark", lang), f"<b>{m_disp}</b> ({r.mark_info['height']} mm)"))
-        if r.note and not r.bend_info:
+        if r.note and r.kind not in (core.KIND_PLATE, core.KIND_BENT) and self.preview.geo:
             rows.append((t("part.det_status", lang), r.note))
         st = self.written.get(r.path)
         if st:
@@ -1871,6 +1738,7 @@ class MainWindow(QMainWindow):
             for k, v in rows
         ) + "</table>"
         self.pv_details.setText(html)
+        self.pv_details.setVisible(bool(rows))
         self._populate_override_card(sel)
 
     # ------------------------------------------------------------- part overrides
@@ -1879,9 +1747,11 @@ class MainWindow(QMainWindow):
         try:
             lang = self.s.language
             has_sel = bool(sel)
-            self.ov_card.setEnabled(has_sel)
+            # Dönüştürülemeyen profillerde ayar gösterilmez; kullanıcının kapattığı parça geri açılabilmelidir
+            self.ov_card.setVisible(any(
+                r.kind not in (core.KIND_SKIP, core.KIND_ERROR) or not r.override.is_default() for r in sel
+            ))
             if not has_sel:
-                self.ov_title.setText(t("part.override_title", lang))
                 self.ov_include.setChecked(True)
                 self.ov_flip.setChecked(False)
                 self.ov_flip.setEnabled(False)
@@ -1899,9 +1769,8 @@ class MainWindow(QMainWindow):
                 self.ov_reset.setEnabled(False)
                 return
 
-            if len(sel) == 1:
-                self.ov_title.setText(t("part.override_title", lang))
-            else:
+            self.ov_title.setVisible(len(sel) > 1)
+            if len(sel) > 1:
                 self.ov_title.setText(t("part.override_multi", lang, n=len(sel)))
 
             ovs = [r.override for r in sel]
@@ -1913,6 +1782,8 @@ class MainWindow(QMainWindow):
 
             self.ov_include.setChecked(all(o.include for o in ovs))
             self.ov_flip.setEnabled(all_l_bent)
+            self.ov_flip.setVisible(all_l_bent)
+            self.ov_form.setRowVisible(self.ov_bd_row, all_bent_any)
             self.ov_flip.setChecked(all_l_bent and all(o.flip for o in ovs))
 
             self.ov_qty.setEnabled(all(r.kind != core.KIND_ERROR for r in sel))
@@ -1920,7 +1791,9 @@ class MainWindow(QMainWindow):
             self.ov_qty.setValue(max(0, cur_qtys[0]))
             if len(sel) == 1:
                 orig_s = sel[0].qty_orig or "1"
-                self.ov_qty_orig_lbl.setText(t("part.qty_orig_lbl", lang, orig=orig_s))
+                self.ov_qty_orig_lbl.setText(
+                    t("part.qty_orig_lbl", lang, orig=orig_s) if sel[0].override.qty is not None else ""
+                )
             else:
                 self.ov_qty_orig_lbl.setText(t("part.qty_multi_lbl", lang, n=len(sel)))
 
@@ -2218,7 +2091,8 @@ def main():
     app.setStyleSheet(build_qss())
     app.setWindowIcon(app_icon())
     try:
-        w = MainWindow()
+        folder_link = report if report and is_folder_link(report) else ""
+        w = MainWindow(folder_link)
     except Exception:
         QMessageBox.critical(None, APP_NAME, traceback.format_exc())
         raise
@@ -2236,6 +2110,6 @@ def main():
     server.newConnection.connect(_incoming)
     server.listen(pipe)
     w.show()
-    if report:
-        QTimer.singleShot(400, lambda: w.open_external(report))
+    if report and not folder_link:
+        QTimer.singleShot(0, lambda: w.open_external(report))
     sys.exit(app.exec())

@@ -46,15 +46,10 @@ class TeklaPage(QWidget):
         l1.addLayout(row)
         self.lbl_use = hint("-")
         l1.addWidget(self.lbl_use)
-        lay.addWidget(c1)
-
-        c2, l2, self.t_assoc = card("-")
         self.chk_assoc = QCheckBox()
         self.chk_assoc.clicked.connect(self._toggle_assoc)
-        l2.addWidget(self.chk_assoc)
-        self.lbl_assoc = hint("-")
-        l2.addWidget(self.lbl_assoc)
-        lay.addWidget(c2)
+        l1.addWidget(self.chk_assoc)
+        lay.addWidget(c1)
 
     def showEvent(self, e):
         self.refresh()
@@ -65,9 +60,7 @@ class TeklaPage(QWidget):
         self.btn_all.setText(t("tk.all"))
         self.lbl_use.setText(t("tk.use"))
         self.lbl_none.setText(t("tk.none"))
-        self.t_assoc.setText(t("tk.assoc_title"))
         self.chk_assoc.setText(t("tk.assoc"))
-        self.lbl_assoc.setText(t("tk.assoc_hint"))
         if self.isVisible():
             self.refresh()
 
@@ -125,13 +118,14 @@ class AboutPage(QWidget):
 
     def __init__(self):
         super().__init__()
+        self.setObjectName("Page")
         self._worker: _UpdateWorker | None = None
         self._result: tuple[str, str] | None = None
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(10, 10, 10, 10)
+        lay.setContentsMargins(16, 16, 16, 16)
         lay.setSpacing(10)
 
-        c1, l1, self.t_about = card("-")
+        c1, l1, _ = card()
         row = QHBoxLayout()
         row.setSpacing(12)
         ico = QLabel()
@@ -149,20 +143,13 @@ class AboutPage(QWidget):
         col.addWidget(self.lbl_legal)
         row.addLayout(col, 1)
         l1.addLayout(row)
+        self.lbl_status = QLabel()
+        self.lbl_status.setWordWrap(True)
+        l1.addWidget(self.lbl_status)
         row = QHBoxLayout()
         self.btn_site = QPushButton()
         self.btn_site.setCursor(Qt.PointingHandCursor)
         self.btn_site.clicked.connect(lambda: webbrowser.open(updater.REPO_URL))
-        row.addWidget(self.btn_site)
-        row.addStretch(1)
-        l1.addLayout(row)
-        lay.addWidget(c1)
-
-        c2, l2, self.t_update = card("-")
-        self.lbl_status = QLabel()
-        self.lbl_status.setWordWrap(True)
-        l2.addWidget(self.lbl_status)
-        row = QHBoxLayout()
         self.btn_check = QPushButton()
         self.btn_check.setCursor(Qt.PointingHandCursor)
         self.btn_check.clicked.connect(self.check)
@@ -172,16 +159,15 @@ class AboutPage(QWidget):
         self.btn_download.clicked.connect(lambda: webbrowser.open(updater.RELEASES_URL))
         row.addWidget(self.btn_check)
         row.addWidget(self.btn_download)
+        row.addWidget(self.btn_site)
         row.addStretch(1)
-        l2.addLayout(row)
-        lay.addWidget(c2)
+        l1.addLayout(row)
+        lay.addWidget(c1)
         lay.addStretch(1)
 
     def retranslate(self):
-        self.t_about.setText(t("tab.about"))
         self.lbl_desc.setText(t("ab.desc"))
         self.btn_site.setText(t("ab.site"))
-        self.t_update.setText(t("ab.update"))
         self.btn_check.setText(t("ab.check"))
         self.btn_download.setText(t("ab.download"))
         self._show_status()
@@ -191,7 +177,7 @@ class AboutPage(QWidget):
         if self._worker is not None:
             msg = t("ab.checking")
         elif self._result is None:
-            msg = t("ab.idle", cur=APP_VERSION)
+            msg = ""
         else:
             latest, err = self._result
             newer = not err and updater.is_newer(latest, APP_VERSION)
@@ -200,6 +186,7 @@ class AboutPage(QWidget):
             else:
                 msg = t("ab.newer" if newer else "ab.current", cur=APP_VERSION, latest=latest)
         self.lbl_status.setText(msg)
+        self.lbl_status.setVisible(bool(msg))
         self.btn_check.setEnabled(self._worker is None)
         self.btn_download.setVisible(newer)
 
