@@ -100,7 +100,7 @@ print(f"Tamamlandı: {report.ok} parça, özet DXF: {report.overview_path}")
 
 1. [GitHub Releases](https://github.com/ADLMedia/Lyta/releases/latest) sayfasından en güncel **`Lyta.exe`** dosyasını indirin.
 2. Çift tıklayıp çalıştırın, Tekla DSTV (`.nc1`) klasörünü seçin, önizleme ve adetleri kontrol edip **Dönüştür** butonuna basın.
-3. İsteğe bağlı: **Ayarlar › Tekla** sekmesinden `-- Lyta_Adet.lyta` raporunu Tekla sürümlerinize kurun. Raporu Tekla'da çalıştırınca açık Lyta penceresindeki adetler güncellenir.
+3. İsteğe bağlı: **Ayarlar › Tekla** sekmesinden `-- Lyta_Adet.lyta` raporunu Tekla sürümlerinize kurun. Raporu Tekla'da çalıştırınca açık Lyta penceresindeki adetler güncellenir. Aynı düğme `Lyta_Plaka` makrosunu da kurar: Tekla'da plakaları seçip Applications & Components'ten makroya çift tıklayınca DSTV dosyaları üretilir ve Lyta'da açılır.
 
 ## Kaynak Koddan Çalıştırma, Test ve Derleme
 

@@ -53,7 +53,7 @@ from lyta.engine import LytaEngine
 from lyta.engine.pipeline import default_output_folder
 from lyta.tekla_install import refresh_file_association
 from lyta.i18n import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, set_language, t
-from lyta.core.qty_report import norm_mark, profile_matches, read_qty_report
+from lyta.core.qty_report import is_folder_link, norm_mark, profile_matches, read_qty_report
 from lyta.ui.dialogs import ConvertSummaryDialog, ask_confirm, show_info, show_warn
 from lyta.ui.pages import AboutPage, TeklaPage
 from lyta.ui.theme import C, KIND_COLORS, app_icon, apply_light_palette, build_qss
@@ -1371,6 +1371,12 @@ class MainWindow(QMainWindow):
         """Tekla rapor çıktısındaki adetleri yüklü parçalara uygular."""
         lang = self.s.language
         title = t("qty.title", lang)
+        if path and is_folder_link(path):
+            self.src_edit.setText(os.path.dirname(os.path.abspath(path)))
+            # Başka projeden kalan sabit klasöre yazmasın: çıktı model klasöründe, plakaların yanında kalır
+            self.out_edit.clear()
+            self.analyze()
+            return
         if not self.results:
             show_info(self, title, t("qty.no_parts", lang))
             return

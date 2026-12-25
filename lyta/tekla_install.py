@@ -1,5 +1,5 @@
 r"""
-Lyta — Tekla adet raporu şablonu (.lyta.rpt) ve .lyta dosya ilişkilendirmesi kurulumu.
+Lyta — Tekla adet raporu şablonu (.lyta.rpt), plaka makrosu ve .lyta dosya ilişkilendirmesi kurulumu.
 
     Lyta.exe --install-tekla      (kaynaktan: python lyta_app.py --install-tekla)
 """
@@ -75,35 +75,45 @@ def template_bytes(legacy: bool = False) -> bytes:
     return txt.encode("ascii")
 
 
+def _macro_files() -> dict[str, bytes]:
+    """Seçili plakaları DSTV'ye çevirip Lyta'da açan makro ve simgeleri."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
+    return {p.name: p.read_bytes() for p in sorted((base / "assets" / "tekla").glob("Lyta_Plaka*"))}
+
+
 @dataclass
 class TeklaVersion:
-    """Kurulu bir Tekla sürümü ve raporun yazılacağı klasörler."""
+    """Kurulu bir Tekla sürümü; raporun ve makronun yazılacağı klasörler."""
 
     name: str
     folders: list[Path] = field(default_factory=list)
+    macro_dir: Path | None = None
 
     @property
-    def content(self) -> bytes:
-        return template_bytes(int(re.match(r"\d+", self.name).group()) < 2022)
+    def files(self) -> dict[Path, bytes]:
+        legacy = int(re.match(r"\d+", self.name).group()) < 2022
+        out = {f / TEMPLATE_NAME: template_bytes(legacy) for f in self.folders}
+        if self.macro_dir:
+            out.update({self.macro_dir / n: data for n, data in _macro_files().items()})
+        return out
 
     @property
     def state(self) -> str:
         """"ok": kurulu, "old": eksik veya eski, "none": kurulu değil."""
-        found = [f / TEMPLATE_NAME for f in self.folders if (f / TEMPLATE_NAME).is_file()]
+        files = self.files
+        found = [p for p in files if p.is_file()]
         if not found:
             return "none"
-        same = len(found) == len(self.folders) and all(p.read_bytes() == self.content for p in found)
-        return "ok" if same else "old"
+        return "ok" if len(found) == len(files) and all(p.read_bytes() == files[p] for p in found) else "old"
 
     def install(self) -> None:
-        for f in self.folders:
-            dst = f / TEMPLATE_NAME
-            if not dst.is_file() or dst.read_bytes() != self.content:
-                dst.write_bytes(self.content)
+        for dst, data in self.files.items():
+            if not dst.is_file() or dst.read_bytes() != data:
+                dst.write_bytes(data)
 
     def remove(self) -> None:
-        for f in self.folders:
-            (f / TEMPLATE_NAME).unlink(missing_ok=True)
+        for dst in self.files:
+            dst.unlink(missing_ok=True)
 
 
 def _environment_roots() -> list[Path]:
@@ -140,18 +150,22 @@ def find_tekla_versions(roots: list[Path] | None = None) -> list[TeklaVersion]:
                 continue
             for sub in ("Steel/Detailing/ReportsAndTemplates", "system"):
                 if (env / sub).is_dir():
-                    found.setdefault(ver, TeklaVersion(ver)).folders.append(env / sub)
+                    v = found.setdefault(ver, TeklaVersion(ver))
+                    v.folders.append(env / sub)
+                    macros = env.parent / "common" / "macros" / "modeling"
+                    if macros.is_dir():
+                        v.macro_dir = macros
                     break
     year = lambda v: int(re.match(r"\d+", v.name).group())
     return sorted(found.values(), key=lambda v: (year(v), v.name), reverse=True)
 
 
 def install_templates() -> list[Path]:
-    """Şablonu bulunan bütün Tekla sürümlerine yazar."""
+    """Raporu ve makroyu bulunan bütün Tekla sürümlerine yazar."""
     done: list[Path] = []
     for v in find_tekla_versions():
         v.install()
-        done += [f / TEMPLATE_NAME for f in v.folders]
+        done += v.files
     return done
 
 

@@ -8,6 +8,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed `
     --name Lyta `
     --icon "$Root\assets\app.ico" `
     --add-data "$Root\assets\app.ico;assets" `
+    --add-data "$Root\assets\tekla;assets\tekla" `
     --collect-submodules lyta `
     --distpath "$Root\dist" `
     --workpath "$Root\build" `
