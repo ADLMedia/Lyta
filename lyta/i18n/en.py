@@ -26,7 +26,7 @@ STRINGS: dict[str, str] = {
 
     # Table columns
     "col.piece": "Part",
-    "col.thickness": "Thickness",
+    "col.thickness": "Thk.",
     "col.size": "Size (mm)",
     "col.material": "Material",
     "col.qty": "Qty",
