@@ -3,6 +3,9 @@ Lyta Nest Converter - Kıvrılmış Sac Kesiti (2B) ve A4 Abkant Büküm Föyü 
 
 - draw_folded_section(): Hem program içi önizlemede hem de A4 PDF sayfasında kullanılır.
 - export_bend_pdf(): Tüm bükümlü parçaları tek bir A4 Yatay PDF kitapçığında toplar.
+
+Föy siyah-beyaz yazıcıda okunacak şekilde çizilir: beyaz zemin, siyah çizgi, büyük yazı.
+Renk bilgi taşımaz; büküm çizgisi kesik, yön ise ok ve yazıyla belirtilir.
 """
 from __future__ import annotations
 
@@ -13,11 +16,14 @@ from datetime import datetime
 from PySide6.QtCore import Qt, QMarginsF, QPointF, QRectF
 from PySide6.QtGui import (
     QColor, QFont, QFontMetricsF, QImage, QPageLayout, QPageSize,
-    QPainter, QPainterPath, QPdfWriter, QPen,
+    QPainter, QPainterPath, QPdfWriter, QPen, QPolygonF,
 )
 
 from lyta import core
 from lyta.i18n import t
+
+
+INK = "#000000"
 
 
 def _font(px: int, bold: bool = False, family: str = "Segoe UI") -> QFont:
@@ -26,6 +32,11 @@ def _font(px: int, bold: bool = False, family: str = "Segoe UI") -> QFont:
     f.setPixelSize(px)
     f.setBold(bold)
     return f
+
+
+def _mm(v: float) -> str:
+    """Föy ölçüsü: 0,1 mm hassasiyet, tam sayıysa ondalıksız (dayama ölçüsü yuvarlanıp kaybolmasın)."""
+    return f"{round(float(v), 1):g}" if abs(v) < 100000 else core.fmt_mm(v)
 
 
 def draw_folded_section(
@@ -42,9 +53,10 @@ def draw_folded_section(
     sw = max(float(sec_g["sec_w"]), 1e-3)
     sh = max(float(sec_g["sec_h"]), 1e-3)
 
-    pad_x = rect.width() * (0.20 if compact else 0.16)
-    pad_top = rect.height() * (0.34 if compact else 0.28)
-    pad_bot = rect.height() * (0.28 if compact else 0.22)
+    ink = QColor("#1e3a8a" if compact else INK)
+    pad_x = rect.width() * 0.20 if compact else 84.0
+    pad_top = rect.height() * 0.34 if compact else 44.0
+    pad_bot = rect.height() * 0.28 if compact else 62.0
     avail_w = max(rect.width() - 2.0 * pad_x, 10.0)
     avail_h = max(rect.height() - pad_top - pad_bot, 10.0)
     sc = min(avail_w / sw, avail_h / sh)
@@ -79,7 +91,7 @@ def draw_folded_section(
             solid_path.addPath(qp)
 
     if not solid_path.isEmpty():
-        p.setBrush(QColor("#e2ebf7"))
+        p.setBrush(QColor("#e2ebf7" if compact else "#ffffff"))
         p.setPen(Qt.NoPen)
         p.drawPath(solid_path)
 
@@ -88,7 +100,7 @@ def draw_folded_section(
         p.setClipPath(solid_path, Qt.IntersectClip)
         br = solid_path.boundingRect().adjusted(-4.0, -4.0, 4.0, 4.0)
         step = 5.5 if compact else 6.8
-        p.setPen(QPen(QColor("#5b7499"), 0.7 if compact else 0.85))
+        p.setPen(QPen(QColor("#5b7499" if compact else "#777777"), 0.7))
         span_h = br.height()
         x_cur = br.left() - span_h
         while x_cur <= br.right() + span_h:
@@ -99,7 +111,7 @@ def draw_folded_section(
     # 3. Sacın sürekli dış ve iç kenar profili (ASLA koparılmaz — delik arkasında sac devam eder!)
     if not outer_path.isEmpty():
         p.setBrush(Qt.NoBrush)
-        p.setPen(QPen(QColor("#1e3a8a"), 1.8 if compact else 2.2))
+        p.setPen(QPen(ink, 1.8 if compact else 2.2))
         p.drawPath(outer_path)
 
     # 4. Delik duvarları (kesilenler dolu çizgi, gizliler kesikli) ve nokta-kesik eksen çizgisi
@@ -107,21 +119,22 @@ def draw_folded_section(
         p_lb, p_lt = m(sh["lo_bot"]), m(sh["lo_top"])
         p_hb, p_ht = m(sh["hi_bot"]), m(sh["hi_top"])
         if sh["is_cut"]:
-            p.setPen(QPen(QColor("#1e3a8a"), 1.5 if compact else 1.9))
+            p.setPen(QPen(ink, 1.5))
         else:
-            p.setPen(QPen(QColor("#64748b"), 1.0 if compact else 1.2, Qt.DashLine))
+            p.setPen(QPen(QColor("#64748b"), 1.0, Qt.DashLine))
         p.drawLine(p_lb, p_lt)
         p.drawLine(p_hb, p_ht)
-        p.setPen(QPen(QColor("#ea580c"), 0.9 if compact else 1.15, Qt.DashDotLine))
+        p.setPen(QPen(QColor("#ea580c" if compact else INK), 0.9 if compact else 0.7, Qt.DashDotLine))
         p.drawLine(m(sh["cl_bot"]), m(sh["cl_top"]))
 
     placed_rects: list[QRectF] = []
+    foot = 18.0 if compact else 0.0
 
     # Kol / segment uzunlukları: seçili dış veya iç yüzeyin köşelerinden gerçek CAD ölçü çizgisi
-    p.setFont(_font(10 if compact else 11, bold=True))
+    p.setFont(_font(10 if compact else 17, bold=True))
     fm_leg = p.fontMetrics()
     dim_off = 12.0 if compact else 17.0
-    dim_blue = QColor("#1d4ed8")
+    dim_blue = QColor("#1d4ed8" if compact else INK)
     for sg in sec_g["segments"]:
         a0 = m(sg["dim_p1"])
         b0 = m(sg["dim_p2"])
@@ -145,16 +158,16 @@ def draw_folded_section(
                     QPointF(pt_e.x() + (ux + dnx) * 2.5, pt_e.y() + (uy + dny) * 2.5),
                 )
 
-        txt = core.fmt_mm(sg["length"])
+        txt = core.fmt_mm(sg["length"]) if compact else _mm(sg["length"])
         tw = fm_leg.horizontalAdvance(txt) + 6
         th = fm_leg.height() + 2
         mx_d, my_d = (a.x() + b.x()) / 2.0, (a.y() + b.y()) / 2.0
-        txt_off = 8.0 if compact else 10.0
+        txt_off = 8.0 if compact else (tw * abs(dnx) + th * abs(dny)) / 2.0 + 2.0
         lx = mx_d + dnx * txt_off
         ly = my_d + dny * txt_off
         lrect = QRectF(
             max(rect.left() + 4, min(lx - tw / 2.0, rect.right() - tw - 4)),
-            max(rect.top() + 4, min(ly - th / 2.0, rect.bottom() - th - 18)),
+            max(rect.top() + 4, min(ly - th / 2.0, rect.bottom() - th - foot)),
             tw, th,
         )
         p.setBrush(QColor(255, 255, 255, 228))
@@ -165,15 +178,16 @@ def draw_folded_section(
         placed_rects.append(lrect)
 
     # Büküm köşeleri ve açı rozetleri
-    p.setFont(_font(10 if compact else 11, bold=True))
+    p.setFont(_font(10 if compact else 15, bold=True))
     fm_b = p.fontMetrics()
     n_corners = len(sec_g["corners"])
 
     for crn in sec_g["corners"]:
         cp = m(crn["pt"])
-        p.setBrush(QColor("#dc2626"))
-        p.setPen(QPen(QColor("#ffffff"), 1.0))
-        p.drawEllipse(cp, 3.0 if compact else 3.8, 3.0 if compact else 3.8)
+        if compact:
+            p.setBrush(QColor("#dc2626"))
+            p.setPen(QPen(QColor("#ffffff"), 1.0))
+            p.drawEllipse(cp, 3.0, 3.0)
 
         ox_d, oy_d = crn["out_dir"]
         sx_d, sy_d = ox_d, -oy_d
@@ -181,12 +195,12 @@ def draw_folded_section(
         arrow = "↑" if crn["dir_up"] else "↓"
         b_val = core.format_angle_val(crn["bend_angle"])
         i_val = core.format_angle_val(crn["inner_angle"])
-        in_word = t("pdf.inner_short", lang)
-        lbl = f"{tag}{arrow} {b_val}°" if compact else f"{tag}{arrow} {b_val}° ({in_word} {i_val}°)"
+        # Föyde kesit üstünde tek açı yazar: abkanta girilen iç açı
+        lbl = f"{tag}{arrow} {b_val}°" if compact else f"B{crn['index']}  {t('pdf.inner_short', lang)} {i_val}°"
 
         tw = fm_b.horizontalAdvance(lbl) + 9
         th = fm_b.height() + 4
-        dist = 24.0 if compact else 34.0
+        dist = 24.0 if compact else 62.0
         cx_b = cp.x() + sx_d * dist
         cy_b = cp.y() + sy_d * dist
         if compact and sy_d < -0.2:
@@ -196,36 +210,36 @@ def draw_folded_section(
             by = max(rect.top() + 2, cy_b)
         else:
             bx = max(rect.left() + 4, min(cx_b - tw / 2.0, rect.right() - tw - 4))
-            by = max(rect.top() + 4, min(cy_b - th / 2.0, rect.bottom() - th - 18))
+            by = max(rect.top() + 4, min(cy_b - th / 2.0, rect.bottom() - th - foot))
         brect = QRectF(bx, by, tw, th)
 
         tries = 0
         while any(brect.intersects(pr.adjusted(-2, -2, 2, 2)) for pr in placed_rects) and tries < 6:
             brect.translate(0, (th + 3) if sy_d >= 0 else -(th + 3))
             brect.moveLeft(max(rect.left() + 4, min(brect.left(), rect.right() - tw - 4)))
-            brect.moveTop(max(rect.top() + 4, min(brect.top(), rect.bottom() - th - 18)))
+            brect.moveTop(max(rect.top() + 4, min(brect.top(), rect.bottom() - th - foot)))
             tries += 1
         placed_rects.append(brect)
 
-        p.setPen(QPen(QColor("#dc2626"), 0.9, Qt.DashLine))
+        p.setPen(QPen(QColor("#dc2626" if compact else INK), 0.9, Qt.DashLine if compact else Qt.SolidLine))
         p.drawLine(cp, brect.center())
 
         p.setBrush(QColor(255, 255, 255, 240))
-        p.setPen(QPen(QColor("#dc2626"), 1.0))
+        p.setPen(QPen(QColor("#dc2626" if compact else INK), 1.0))
         p.drawRoundedRect(brect, 4, 4)
-        p.setPen(QColor("#b91c1c"))
+        p.setPen(QColor("#b91c1c" if compact else INK))
         p.drawText(brect, Qt.AlignCenter, lbl)
 
+    if not compact:
+        p.restore()
+        return
     # Dış envanter / kalınlık notu (alt şerit)
-    p.setFont(_font(9 if compact else 11))
+    p.setFont(_font(9))
     p.setPen(QColor("#475569"))
-    mode_txt = t("pdf.sec_foot_inner", lang) if sec.get("dim_mode") == "INNER" else t("pdf.sec_foot_outer", lang)
-    mode_part = "" if compact else t("pdf.sec_mode_part", lang, mode=mode_txt)
     foot_txt = t(
         "pdf.sec_foot",
         lang,
         t=core.fmt_thk(sec["t"]),
-        mode_part=mode_part,
         w=core.fmt_mm(sec_g["env_w"]),
         h=core.fmt_mm(sec_g["env_h"]),
     )
@@ -299,6 +313,301 @@ def _draw_chain_dim(
     p.restore()
 
 
+def turn90(x: float, y: float, box: tuple[float, float, float, float], clockwise: bool) -> tuple[float, float]:
+    """Plaka noktasını 90° döndürür (box = x0, y0, x1, y1). Asla aynalamaz: aynalı çizimde büküm yönü ters okunur."""
+    x0, y0, x1, y1 = box
+    return (y - y0, x1 - x) if clockwise else (y1 - y, x - x0)
+
+
+def edge_of(sec: dict, chain: dict) -> float:
+    """Dayama ölçü zincirinin alındığı kenarın plaka koordinatı."""
+    return {
+        "bot": sec["plate_y0"], "top": sec["plate_y1"], "left": sec["plate_x0"], "right": sec["plate_x1"],
+    }[chain["edge_key"]]
+
+
+def _print_dim(
+    p: QPainter, pts: list[QPointF], vals: list[float], normal: QPointF, offset: float, *, bold: bool = True
+) -> None:
+    """Ölçü zinciri; yazılar çizginin dışında durur, dar aralıkta bir sıra daha dışarı kaçar."""
+    p.save()
+    p.setFont(_font(17, bold=bold))
+    fm = p.fontMetrics()
+    th = fm.height()
+    moved = [pt + normal * offset for pt in pts]
+    p.setPen(QPen(QColor(INK), 0.8))
+    for pt, q in zip(pts, moved):
+        p.drawLine(pt + normal * 4.0, q + normal * 5.0)
+    lift = False
+    for a, b, val in zip(moved, moved[1:], vals):
+        length = math.hypot(b.x() - a.x(), b.y() - a.y())
+        if length < 1.0:
+            continue
+        u = (b - a) / length
+        p.setPen(QPen(QColor(INK), 1.0))
+        p.drawLine(a, b)
+        for q in (a, b):
+            p.drawLine(q - (u + normal) * 4.0, q + (u + normal) * 4.0)
+        txt = _mm(val)
+        tw = fm.horizontalAdvance(txt) + 6
+        lift = tw > length and not lift
+        c = (a + b) / 2.0 + normal * (th / 2.0 + 2.0 + (th if lift else 0.0))
+        p.save()
+        p.translate(c)
+        if abs(u.y()) > abs(u.x()):
+            p.rotate(-90.0)
+        r = QRectF(-tw / 2.0, -th / 2.0, tw, th)
+        p.fillRect(r.adjusted(0, 2, 0, -2), QColor("#ffffff"))
+        p.drawText(r, Qt.AlignCenter, txt)
+        p.restore()
+    p.restore()
+
+
+def _clip_band(poly: list[tuple[float, float]], lo: float, hi: float) -> list[tuple[float, float]]:
+    """(s, z) çokgeninin lo <= s <= hi aralığında kalan kısmı."""
+    for lim, sign in ((lo, 1.0), (hi, -1.0)):
+        out: list[tuple[float, float]] = []
+        for i, a in enumerate(poly):
+            b = poly[(i + 1) % len(poly)]
+            da, db = (a[0] - lim) * sign, (b[0] - lim) * sign
+            if da >= 0:
+                out.append(a)
+            if (da < 0) != (db < 0):
+                f = da / (da - db)
+                out.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f))
+        poly = out
+        if not poly:
+            break
+    return poly
+
+
+def _draw_iso(p: QPainter, rect: QRectF, sec: dict, outer, inner, holes) -> None:
+    """Bükülmüş parçanın ölçeksiz üç boyutlu görünüşü (açınım konturu kolların üstüne katlanır)."""
+    g = sec["section_1to1"]
+    top, bot = g["top_s"], g["bot_s"]
+    ch = sec["primary_chain"]
+    ax_x = sec["axis"] == "X"
+    s_lo = sec["plate_x0"] if ax_x else sec["plate_y0"]
+    s_hi = sec["plate_x1"] if ax_x else sec["plate_y1"]
+    bounds = [s_lo, *ch["cuts"], s_hi]
+    # Kesite bakan göz: X ekseninde plakanın altında, Y ekseninde sağındadır
+    zs = -1.0 if ax_x else 1.0
+    big = max(g["sec_w"], g["sec_h"], 1.0)
+    squeeze = min(1.0, 2.2 * big / max(sec["bend_len"], 1.0))
+    ca, sa = math.cos(math.radians(-35.0)), math.sin(math.radians(-35.0))
+    ce, se = math.cos(math.radians(27.0)), math.sin(math.radians(27.0))
+
+    def sz(pt) -> tuple[float, float]:
+        return (pt[0], pt[1]) if ax_x else (pt[1], pt[0])
+
+    def world(face, k: int, s_v: float, z: float) -> tuple[float, float, float]:
+        f = (s_v - bounds[k]) / max(bounds[k + 1] - bounds[k], 1e-6)
+        (xa, ya), (xb, yb) = face[k], face[k + 1]
+        return xa + (xb - xa) * f, ya + (yb - ya) * f, z * zs * squeeze
+
+    def view(w) -> tuple[float, float, float]:
+        xr, zr = w[0] * ca + w[2] * sa, -w[0] * sa + w[2] * ca
+        return xr, w[1] * ce - zr * se, w[1] * se + zr * ce
+
+    outline = [sz(q) for q in outer]
+    rings = [[sz(q) for q in ic] for ic in inner]
+    for h in holes:
+        (hs, hz), (es, ez) = sz((h.x, h.y)), sz((h.ex, h.ey))
+        ang = math.atan2(ez, es)
+        rings.append([
+            (hs + (es if i < 12 else 0.0) + h.d / 2.0 * math.cos(ang - math.pi / 2 + i * math.pi / 11 - (math.pi / 11 if i > 11 else 0)),
+             hz + (ez if i < 12 else 0.0) + h.d / 2.0 * math.sin(ang - math.pi / 2 + i * math.pi / 11 - (math.pi / 11 if i > 11 else 0)))
+            for i in range(24)
+        ])
+
+    legs = []
+    for k in range(len(bounds) - 1):
+        band = _clip_band(outline, bounds[k], bounds[k + 1])
+        if len(band) < 3:
+            continue
+        cuts = [r for r in (_clip_band(ring, bounds[k], bounds[k + 1]) for ring in rings) if len(r) >= 3]
+        faces = [[[view(world(face, k, *q)) for q in ring] for ring in (band, *cuts)] for face in (top, bot)]
+        legs.append((sum(q[2] for q in faces[0][0]) / len(band), k, band, faces))
+    pts = [q for leg in legs for face in leg[3] for q in face[0]]
+    if not pts:
+        return
+    x0, x1 = min(q[0] for q in pts), max(q[0] for q in pts)
+    y0, y1 = min(q[1] for q in pts), max(q[1] for q in pts)
+    sc = min(rect.width() / max(x1 - x0, 1e-3), rect.height() / max(y1 - y0, 1e-3))
+    ox = rect.center().x() - (x0 + x1) / 2.0 * sc
+    oy = rect.center().y() + (y0 + y1) / 2.0 * sc
+
+    def m(q) -> QPointF:
+        return QPointF(ox + q[0] * sc, oy - q[1] * sc)
+
+    def path_of(ring_list) -> QPainterPath:
+        path = QPainterPath()
+        path.setFillRule(Qt.OddEvenFill)
+        for ring in ring_list:
+            path.addPolygon(QPolygonF([m(q) for q in ring]))
+            path.closeSubpath()
+        return path
+
+    def area2(ring) -> float:
+        return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))
+
+    p.save()
+    p.setPen(QPen(QColor(INK), 1.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    for _, _k, band, (f_top, f_bot) in sorted(legs, key=lambda leg: leg[0]):
+        # Üst yüz bize dönükse üst, değilse alt yüz görünür; kenar duvarlarında da yalnızca bize bakanlar çizilir
+        world_sign = 1.0 if ax_x else -1.0   # (s, z) dönüş yönünün yukarıdan bakışa göre işareti
+        top_visible = area2(f_top[0]) * area2(band) * world_sign > 0
+        near, far = (f_top, f_bot) if top_visible else (f_bot, f_top)
+        turn = 1.0 if area2(near[0]) > 0 else -1.0
+        n = len(band)
+        for i in range(n):
+            j = (i + 1) % n
+            quad = [near[0][i], far[0][i], far[0][j], near[0][j]]
+            if area2(quad) * turn > 0:
+                p.setBrush(QColor("#a8a8a8"))
+                p.drawPath(path_of([quad]))
+        p.setBrush(QColor("#f2f2f2" if top_visible else "#d4d4d4"))
+        p.drawPath(path_of(near))
+    p.restore()
+
+
+def _bend_labels(sec: dict, lang: str) -> list[str]:
+    return [f"B{r['index']} {t('pdf.dir_up' if r['dir_up'] else 'pdf.dir_down', lang)}" for r in sec["schedule"]]
+
+
+def _flat_layout(area: QRectF, sec: dict, lang: str) -> tuple[bool, tuple, float, float]:
+    """Açınımın en büyük göründüğü yerleşim: (büküm çizgisi düşey mi, boşluklar, ölçek, toplam ölçünün uzaklığı)."""
+    ax_x = sec["axis"] == "X"
+    s_len, z_len = (sec["plate_w"], sec["plate_h"]) if ax_x else (sec["plate_h"], sec["plate_w"])
+    fm = QFontMetricsF(_font(15, bold=True))
+    fd = QFontMetricsF(_font(17, bold=True))
+    lab_w = max(fm.horizontalAdvance(x) for x in _bend_labels(sec, lang)) + 14.0
+    second = 34.0 if sec["secondary_chain"] else 0.0
+    best = None
+    for vertical in (True, False):
+        for total_off in (62.0, 84.0):
+            # (sol, üst, sağ, alt) boşluklar: ölçüler ve büküm etiketleri plakanın dışında kalır
+            if vertical:
+                w, h, pads = s_len, z_len, (52.0, total_off + 30.0, 24.0, second + 42.0 + 2 * fm.height())
+            else:
+                w, h, pads = z_len, s_len, (second + lab_w + 26.0, 14.0, total_off + 30.0, 52.0)
+            sc = min((area.width() - pads[0] - pads[2]) / w, (area.height() - pads[1] - pads[3]) / h)
+            narrow = any(v * sc < fd.horizontalAdvance(_mm(v)) + 6 for v in sec["primary_chain"]["segments"])
+            if not narrow:
+                break  # dar aralık yoksa ikinci sıra yazıya yer gerekmez
+        if best is None or sc > best[2]:
+            best = (vertical, pads, sc, total_off)
+    return best
+
+
+def _draw_flat(p: QPainter, area: QRectF, res: core.PartResult, sec: dict, outer, inner, holes, lang: str) -> bool:
+    """Açınımı dayama ölçüleriyle çizer. Dönüş: büküm çizgileri kâğıtta düşeyse True (dayama soldan/sağdan)."""
+    x0, x1, y0, y1 = sec["plate_x0"], sec["plate_x1"], sec["plate_y0"], sec["plate_y1"]
+    ax_x = sec["axis"] == "X"
+    s_len, z_len = (sec["plate_w"], sec["plate_h"]) if ax_x else (sec["plate_h"], sec["plate_w"])
+    p_ch, s_ch = sec["primary_chain"], sec["secondary_chain"]
+    p.setFont(_font(15, bold=True))
+    fm = p.fontMetrics()
+
+    labels = _bend_labels(sec, lang)
+    lab_h = fm.height() + 6.0
+    second = 34.0 if s_ch else 0.0
+    vertical, pads, sc, total_off = _flat_layout(area, sec, lang)
+    vw, vh = (s_len, z_len) if vertical else (z_len, s_len)
+    left = area.left() + pads[0] + (area.width() - pads[0] - pads[2] - vw * sc) / 2.0
+    base = area.top() + pads[1] + (area.height() - pads[1] - pads[3] + vh * sc) / 2.0
+    turned = ax_x != vertical
+
+    def mf(x: float, y: float) -> QPointF:
+        if not turned:
+            return QPointF(left + (x - x0) * sc, base - (y - y0) * sc)
+        u, v = turn90(x, y, (x0, y0, x1, y1), clockwise=vertical)
+        return QPointF(left + u * sc, base - v * sc)
+
+    def at(s_v: float, edge: float) -> QPointF:
+        return mf(s_v, edge) if ax_x else mf(edge, s_v)
+
+    path = QPainterPath()
+    path.setFillRule(Qt.OddEvenFill)
+    for ring in (outer, *inner):
+        path.addPolygon(QPolygonF([mf(*q) for q in ring]))
+        path.closeSubpath()
+    p.setBrush(QColor("#ececec"))
+    p.setPen(QPen(QColor(INK), 2.0))
+    p.drawPath(path)
+
+    warn_idx = set((res.bend_info or {}).get("warn_hole_indices", []))
+    for idx, hl in enumerate(holes):
+        r = max(1.2, hl.d / 2.0 * sc)
+        c1, c2 = mf(hl.x, hl.y), mf(hl.x + hl.ex, hl.y + hl.ey)
+        slot = QPainterPath(c1)
+        slot.lineTo(c2 if c1 != c2 else c1 + QPointF(0.01, 0.0))
+        width = 3.6 if idx in warn_idx else 1.6
+        p.setPen(QPen(QColor(INK), 2.0 * r + width, Qt.SolidLine, Qt.RoundCap))
+        p.drawPath(slot)
+        p.setPen(QPen(QColor("#ffffff"), max(0.5, 2.0 * r - width), Qt.SolidLine, Qt.RoundCap))
+        p.drawPath(slot)
+
+    # Ana zincir üstte/sağda, büküm etiketleri karşı tarafta
+    out = QPointF(0.0, -1.0) if vertical else QPointF(1.0, 0.0)
+    lo, hi = (y0, y1) if ax_x else (x0, x1)
+    mid_s = (p_ch["start"] + p_ch["end"]) / 2.0
+    vec = at(mid_s, hi) - at(mid_s, lo)
+    hi_is_out = vec.x() * out.x() + vec.y() * out.y() > 0
+    out_edge, in_edge = (hi, lo) if hi_is_out else (lo, hi)
+    out_ch, in_ch = p_ch, None
+    if s_ch:
+        out_ch, in_ch = (p_ch, s_ch) if abs(edge_of(sec, p_ch) - out_edge) < 1e-6 else (s_ch, p_ch)
+
+    def chain_pts(ch: dict, edge: float) -> list[QPointF]:
+        return [at(v, edge) for v in (ch["start"], *ch["cuts"], ch["end"])]
+
+    _print_dim(p, chain_pts(out_ch, out_edge), out_ch["segments"], out, 20.0)
+    s0, s1 = (x0, x1) if ax_x else (y0, y1)
+    _print_dim(p, [at(s0, out_edge), at(s1, out_edge)], [s_len], out, total_off, bold=False)
+    if in_ch:
+        _print_dim(p, chain_pts(in_ch, in_edge), in_ch["segments"], out * -1.0, 12.0)
+    side = QPointF(-1.0, 0.0) if vertical else QPointF(0.0, 1.0)
+    _print_dim(p, [at(s0, lo), at(s0, hi)], [z_len], side, 20.0, bold=False)
+
+    # Büküm çizgileri ve plakanın dışındaki etiketleri
+    p.setFont(_font(15, bold=True))
+    prev: list[QRectF] = []
+    order = zip(sec["schedule"], labels) if vertical else reversed(list(zip(sec["schedule"], labels)))
+    for row, lbl in order:
+        a, b = at(row["coord"], out_edge), at(row["coord"], in_edge)
+        p.setPen(QPen(QColor(INK), 2.4, Qt.DashLine if row["dir_up"] else Qt.DashDotLine, Qt.FlatCap))
+        p.drawLine(a, b)
+        tw = fm.horizontalAdvance(lbl) + 14.0
+        start = b - out * (4.0 + second)
+        if vertical:
+            box = QRectF(b.x() - tw / 2.0, start.y() + 14.0, tw, lab_h)
+            box.moveLeft(max(area.left(), min(box.left(), area.right() - tw)))
+            step = QPointF(0.0, lab_h + 3.0)
+        else:
+            box = QRectF(start.x() - 14.0 - tw, b.y() - lab_h / 2.0, tw, lab_h)
+            step = QPointF(0.0, 4.0)
+        while any(box.intersects(r) for r in prev):
+            box.translate(step)
+        prev.append(box)
+        tip = QPointF(b.x(), box.top()) if vertical else QPointF(box.right(), box.center().y())
+        p.setPen(QPen(QColor(INK), 0.8))
+        p.drawLine(b - out * 2.0, tip)
+        p.setBrush(QColor("#ffffff"))
+        p.setPen(QPen(QColor(INK), 1.4))
+        p.drawRoundedRect(box, 4, 4)
+        p.drawText(box, Qt.AlignCenter, lbl)
+    return vertical
+
+
+def _fit_text(p: QPainter, r: QRectF, flags, text: str, px: int, bold: bool = False, min_px: int = 9) -> None:
+    """Yazıyı kutuya sığana kadar küçültür."""
+    while px > min_px and QFontMetricsF(_font(px, bold)).horizontalAdvance(text) > r.width():
+        px -= 1
+    p.setFont(_font(px, bold))
+    p.drawText(r, flags, text)
+
+
 def draw_bend_sheet_page(
     p: QPainter,
     page_rect: QRectF,
@@ -310,7 +619,7 @@ def draw_bend_sheet_page(
     lang: str = "tr",
     standard: str = "AUTO",
 ) -> None:
-    """Tek bir bükümlü parça için A4/Letter Yatay Abkant Operatör Büküm Föyü sayfası çizer."""
+    """Tek bir bükümlü parça için A4/Letter yatay föy sayfası: künye, açınım, bükülmüş hali ve büküm tablosu."""
     spec = core.resolve_standard(standard, lang)
     sec = core.compute_bend_section_data(res, dim_mode=dim_mode)
     if not sec or not res.output_lines:
@@ -323,329 +632,149 @@ def draw_bend_sheet_page(
     p.setRenderHint(QPainter.Antialiasing)
     p.setRenderHint(QPainter.TextAntialiasing)
     p.fillRect(page_rect, QColor("#ffffff"))
+    ink = QColor(INK)
+    page = page_rect.adjusted(1.5, 1.5, -1.5, -1.5)
+    left_mid = Qt.AlignLeft | Qt.AlignVCenter
 
-    W, H = page_rect.width(), page_rect.height()
-    xL, yT = page_rect.left(), page_rect.top()
-
-    # Dış antet çerçevesi
-    p.setPen(QPen(QColor("#cbd5e1"), 1.2))
-    p.setBrush(Qt.NoBrush)
-    p.drawRect(page_rect.adjusted(2, 2, -2, -2))
-
-    # Üst lacivert başlık şeridi
-    hdr_h = 62.0
-    hdr_rect = QRectF(xL + 2, yT + 2, W - 4, hdr_h)
-    p.fillRect(hdr_rect, QColor("#14213d"))
-
-    f_title = _font(17, bold=True)
-    f_sub = _font(11)
-    f_big = _font(15, bold=True)
-    f_lbl = _font(10)
-
-    p.setFont(f_title)
-    p.setPen(QColor("#ffffff"))
-    p.drawText(QRectF(xL + 16, yT + 8, 360, 24), Qt.AlignLeft | Qt.AlignVCenter, t("pdf.doc_title", lang))
-    p.setFont(f_sub)
-    p.setPen(QColor("#cbd5e1"))
-    sub_txt = (
-        f"{t('pdf.project', lang)}: {project_name or '—'}   |   "
-        f"{t('pdf.date', lang)}: {datetime.now().strftime(spec.date_fmt)}   |   "
-        f"{t('pdf.page', lang)} {page_no} / {total_pages}   |   {spec.short_label}"
-    )
-    p.drawText(QRectF(xL + 16, yT + 34, 480, 20), Qt.AlignLeft | Qt.AlignVCenter, sub_txt)
-
-    # Üst şerit sağdaki parça künyesi kartları
-    poz_txt = res.piece or os.path.splitext(res.filename)[0]
-    mat_txt = res.material_new or res.material_old
-    meta_items = [
-        (t("pdf.meta_pos", lang), poz_txt, 140),
-        (t("pdf.meta_qty", lang), res.qty or "1", 72),
-        (t("pdf.meta_thk", lang), f"{core.fmt_thk(sec['t'])} mm", 85),
-        (t("pdf.meta_mat", lang), mat_txt, 105),
-        (t("pdf.meta_flat", lang), f"{core.fmt_mm(sec['plate_w'])} × {core.fmt_mm(sec['plate_h'])}", 145),
+    # --- Künye: atölyenin aradığı bilgi sırasıyla ---
+    hdr_h = 74.0
+    cells = [
+        (t("pdf.meta_pos", lang), res.piece or os.path.splitext(res.filename)[0], 0.27, 36),
+        (t("pdf.meta_qty", lang), res.qty or "1", 0.12, 36),
+        (t("pdf.meta_thk", lang), f"{core.fmt_thk(sec['t'])} mm", 0.14, 28),
+        (t("pdf.meta_mat", lang), res.material_new or res.material_old, 0.14, 28),
+        (t("pdf.meta_flat", lang), f"{_mm(sec['plate_w'])} × {_mm(sec['plate_h'])}", 0.17, 24),
     ]
-    rx_cur = xL + W - 14
-    for lbl, val, cw in reversed(meta_items):
-        rx_cur -= cw
-        box = QRectF(rx_cur, yT + 10, cw, hdr_h - 18)
-        p.fillRect(box, QColor("#22304f"))
-        p.setPen(QPen(QColor("#33456b"), 1.0))
-        p.drawRect(box)
-        p.setFont(f_lbl)
-        p.setPen(QColor("#94a3b8"))
-        p.drawText(QRectF(box.left() + 6, box.top() + 3, cw - 12, 14), Qt.AlignLeft | Qt.AlignVCenter, lbl)
-        p.setFont(f_big)
-        p.setPen(QColor("#ffffff"))
-        p.drawText(QRectF(box.left() + 6, box.top() + 18, cw - 12, 22), Qt.AlignLeft | Qt.AlignVCenter, val)
-        rx_cur -= 8
+    x = page.left()
+    for lbl, val, frac, px in cells:
+        w = page.width() * frac
+        p.setPen(ink)
+        p.setFont(_font(12))
+        p.drawText(QRectF(x + 10, page.top() + 5, w - 16, 16), left_mid, lbl)
+        _fit_text(p, QRectF(x + 10, page.top() + 21, w - 16, hdr_h - 25), left_mid, val, px, True, 12)
+        x += w
+        p.setPen(QPen(ink, 1.0))
+        p.drawLine(QPointF(x, page.top()), QPointF(x, page.top() + hdr_h))
+    info = QRectF(x + 10, page.top() + 6, page.right() - x - 16, hdr_h - 12)
+    p.setPen(ink)
+    for i, txt in enumerate((
+        project_name or "—", datetime.now().strftime(spec.date_fmt), f"{t('pdf.page', lang)} {page_no} / {total_pages}",
+    )):
+        _fit_text(p, QRectF(info.left(), info.top() + i * info.height() / 3, info.width(), info.height() / 3),
+                  left_mid, txt, 13)
 
-    # Gövde alanı: Sol %54 Açınım + Dayama Ölçüleri | Sağ %46 Kesit + Büküm Tablosu
-    gap = 12.0
-    body_top = yT + hdr_h + 12
-    body_h = H - hdr_h - 24
-    left_w = (W - 24 - gap) * 0.54
-    right_w = (W - 24 - gap) - left_w
+    # --- Alttaki büküm tablosu; yüksekliği büküm sayısına göre ---
+    sched = sec["schedule"]
+    warns = [t(key, lang) for flag, key in (("is_tapered", "pdf.warn_tapered"), ("bd_zero", "pdf.warn_bd_zero")) if sec.get(flag)]
+    tapered = bool(sec["secondary_chain"])
+    row_h = min(48.0 if tapered else 34.0, 290.0 / len(sched))
+    head_h, note_h = 28.0, 24.0
+    tab_h = head_h + row_h * len(sched)
+    tab_top = page.bottom() - note_h - 24.0 * len(warns) - tab_h
+    body = QRectF(page.left(), page.top() + hdr_h, page.width(), tab_top - page.top() - hdr_h)
 
-    left_card = QRectF(xL + 12, body_top, left_w, body_h)
-    right_top_h = (body_h - gap) * 0.54
-    right_bot_h = (body_h - gap) - right_top_h
-    right_top = QRectF(left_card.right() + gap, body_top, right_w, right_top_h)
-    right_bot = QRectF(left_card.right() + gap, right_top.bottom() + gap, right_w, right_bot_h)
+    def panel(r: QRectF, title: str) -> QRectF:
+        p.setPen(ink)
+        p.setFont(_font(14, bold=True))
+        p.drawText(QRectF(r.left() + 10, r.top() + 5, r.width() - 20, 20), left_mid, title)
+        return r.adjusted(10, 28, -10, -8)
 
-    def _draw_card_frame(r: QRectF, title: str) -> QRectF:
-        p.setBrush(QColor("#ffffff"))
-        p.setPen(QPen(QColor("#cbd5e1"), 1.0))
-        p.drawRoundedRect(r, 6, 6)
-        hdr_band = QRectF(r.left() + 1, r.top() + 1, r.width() - 2, 26)
-        p.fillRect(hdr_band, QColor("#f1f5f9"))
-        p.setPen(QPen(QColor("#e2e8f0"), 1.0))
-        p.drawLine(QPointF(r.left(), hdr_band.bottom()), QPointF(r.right(), hdr_band.bottom()))
-        p.setFont(_font(12, bold=True))
-        p.setPen(QColor("#1e293b"))
-        p.drawText(hdr_band.adjusted(10, 0, -10, 0), Qt.AlignLeft | Qt.AlignVCenter, title)
-        return QRectF(r.left() + 8, hdr_band.bottom() + 6, r.width() - 16, r.bottom() - hdr_band.bottom() - 12)
-
-    # --- SOL KART: 1. Açınım ve Dayama Ölçüleri ---
-    flat_area = _draw_card_frame(left_card, t("pdf.card_flat", lang))
-    x0, x1 = sec["plate_x0"], sec["plate_x1"]
-    y0, y1 = sec["plate_y0"], sec["plate_y1"]
-    pw, ph = sec["plate_w"], sec["plate_h"]
-    rot90 = ph > pw * 1.45
-    vw, vh = (ph, pw) if rot90 else (pw, ph)
-
-    pad_l, pad_r, pad_t, pad_b = 58.0, 56.0, 56.0, 56.0
-    sc = min((flat_area.width() - pad_l - pad_r) / vw, (flat_area.height() - pad_t - pad_b) / vh)
-    ox = flat_area.left() + pad_l + (flat_area.width() - pad_l - pad_r - vw * sc) / 2.0
-    oy = flat_area.top() + pad_t + (flat_area.height() - pad_t - pad_b + vh * sc) / 2.0
-
-    def mf(x: float, y: float) -> QPointF:
-        if rot90:
-            return QPointF(ox + (y - y0) * sc, oy - (x - x0) * sc)
-        return QPointF(ox + (x - x0) * sc, oy - (y - y0) * sc)
-
-    # Dış + iç kontur
-    fpath = QPainterPath(mf(*outer[0]))
-    for pt in outer[1:]:
-        fpath.lineTo(mf(*pt))
-    fpath.closeSubpath()
-    for ic in inner:
-        ip = QPainterPath(mf(*ic[0]))
-        for pt in ic[1:]:
-            ip.lineTo(mf(*pt))
-        ip.closeSubpath()
-        fpath.addPath(ip)
-    fpath.setFillRule(Qt.OddEvenFill)
-    p.setBrush(QColor("#e0ecff"))
-    p.setPen(QPen(QColor("#1e3a8a"), 1.5))
-    p.drawPath(fpath)
-
-    # Delikler / slotlar
-    warn_idx = set((res.bend_info or {}).get("warn_hole_indices", []))
-    for idx, hl in enumerate(holes):
-        is_w = idx in warn_idx
-        ec = QColor("#d97706") if is_w else QColor("#1e3a8a")
-        fc = QColor("#fef3c7") if is_w else QColor("#ffffff")
-        r_px = max(1.2, hl.d / 2.0 * sc)
-        c1 = mf(hl.x, hl.y)
-        if hl.ex or hl.ey:
-            c2 = mf(hl.x + hl.ex, hl.y + hl.ey)
-            sp = QPainterPath(c1)
-            sp.lineTo(c2)
-            p.save()
-            p.setPen(QPen(ec, 2.0 * r_px + 2.2, Qt.SolidLine, Qt.RoundCap))
-            p.drawPath(sp)
-            p.setPen(QPen(fc, 2.0 * r_px, Qt.SolidLine, Qt.RoundCap))
-            p.drawPath(sp)
-            p.restore()
-        else:
-            p.setBrush(fc)
-            p.setPen(QPen(ec, 1.2))
-            p.drawEllipse(c1, r_px, r_px)
-
-    # Büküm çizgileri ve B1/B2 rozetleri
-    bends = (res.bend_info or {}).get("bends") or []
-    p.setFont(_font(11, bold=True))
-    fm_bdg = p.fontMetrics()
-    b_rects: list[QRectF] = []
-    for idx, b in enumerate(bends, 1):
-        p.setPen(QPen(QColor("#dc2626"), 1.8, Qt.DashLine))
-        p1s, p2s = mf(b.x1, b.y1), mf(b.x2, b.y2)
-        p.drawLine(p1s, p2s)
-
-        arrow = "↑" if b.angle >= 0 else "↓"
-        lbl = f"B{idx}: {arrow} {core.format_angle_val(b.angle)}°"
-        tw = fm_bdg.horizontalAdvance(lbl) + 8
-        th = fm_bdg.height() + 3
-        smx, smy = (p1s.x() + p2s.x()) / 2.0, (p1s.y() + p2s.y()) / 2.0
-        horiz_s = abs(p1s.y() - p2s.y()) < abs(p1s.x() - p2s.x())
-        if horiz_s:
-            side = -1.0 if smy > flat_area.center().y() else 1.0
-            brect = QRectF(smx - tw / 2.0, smy + side * 10.0 - th / 2.0, tw, th)
-        else:
-            brect = QRectF(smx - tw / 2.0, smy - th - 6.0, tw, th)
-        while any(brect.intersects(pr.adjusted(-2, -2, 2, 2)) for pr in b_rects):
-            brect.translate(0, th + 3 if horiz_s else -(th + 3))
-        b_rects.append(brect)
-        p.setBrush(QColor(255, 255, 255, 240))
-        p.setPen(QPen(QColor("#dc2626"), 1.0))
-        p.drawRoundedRect(brect, 3, 3)
-        p.setPen(QColor("#b91c1c"))
-        p.drawText(brect, Qt.AlignCenter, lbl)
-
-    # Seri dayama ölçü zincirleri (Sol/Sağ veya Alt/Üst)
-    f_dim = _font(11)
-    dim_col = QColor("#1d4ed8")
-    p_ch = sec["primary_chain"]
-    s_ch = sec["secondary_chain"]
-
-    if sec["axis"] == "X":
-        # Y = y1 (Üst kenar) & Y = y0 (Alt kenar)
-        pts_1 = [mf(v, y1) for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
-        norm_1 = QPointF(0.0, -1.0) if not rot90 else QPointF(1.0, 0.0)
-        norm_2 = QPointF(0.0, 1.0) if not rot90 else QPointF(-1.0, 0.0)
-        _draw_chain_dim(p, pts_1, p_ch["segments"], norm_1, 18.0, dim_col, f_dim)
-        if s_ch:
-            pts_2 = [mf(v, y0) for v in ([s_ch["start"]] + s_ch["cuts"] + [s_ch["end"]])]
-            _draw_chain_dim(p, pts_2, s_ch["segments"], norm_2, 18.0, QColor("#0f766e"), f_dim)
-            _draw_chain_dim(p, [mf(x0, y1), mf(x1, y1)], [pw], norm_1, 44.0, QColor("#475569"), f_dim)
-        else:
-            _draw_chain_dim(p, [mf(x0, y0), mf(x1, y0)], [pw], norm_2, 18.0, QColor("#475569"), f_dim)
-        # Büküm boyu
-        pts_len = [mf(x0, y0), mf(x0, y1)]
-        norm_len = QPointF(-1.0, 0.0) if not rot90 else QPointF(0.0, 1.0)
-        _draw_chain_dim(p, pts_len, [ph], norm_len, 24.0, QColor("#475569"), f_dim)
-    else:
-        pts_1 = [mf(x1, v) for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
-        norm_1 = QPointF(1.0, 0.0) if not rot90 else QPointF(0.0, -1.0)
-        norm_2 = QPointF(-1.0, 0.0) if not rot90 else QPointF(0.0, 1.0)
-        _draw_chain_dim(p, pts_1, p_ch["segments"], norm_1, 18.0, dim_col, f_dim)
-        if s_ch:
-            pts_2 = [mf(x0, v) for v in ([s_ch["start"]] + s_ch["cuts"] + [s_ch["end"]])]
-            _draw_chain_dim(p, pts_2, s_ch["segments"], norm_2, 18.0, QColor("#0f766e"), f_dim)
-            _draw_chain_dim(p, [mf(x1, y0), mf(x1, y1)], [ph], norm_1, 44.0, QColor("#475569"), f_dim)
-        else:
-            _draw_chain_dim(p, [mf(x0, y0), mf(x0, y1)], [ph], norm_2, 18.0, QColor("#475569"), f_dim)
-        pts_len = [mf(x0, y0), mf(x1, y0)]
-        norm_len = QPointF(0.0, 1.0) if not rot90 else QPointF(-1.0, 0.0)
-        _draw_chain_dim(p, pts_len, [pw], norm_len, 24.0, QColor("#475569"), f_dim)
-
-    if rot90:
-        p.setFont(_font(10))
-        p.setPen(QColor("#64748b"))
-        p.drawText(QRectF(flat_area.left(), flat_area.top(), flat_area.width() - 4, 15), Qt.AlignRight | Qt.AlignVCenter, t("pdf.rot90", lang))
-
-    # --- SAĞ ÜST KART: 2. Kesit A-A (Kıvrılmış Hali) ---
-    sec_title = (
-        t("pdf.card_sec_inner", lang)
-        if sec.get("dim_mode") == "INNER"
-        else t("pdf.card_sec_outer", lang)
+    flat_box = QRectF(body.left(), body.top(), body.width() * 0.56, body.height())
+    right = QRectF(flat_box.right(), body.top(), body.width() - flat_box.width(), body.height())
+    sec_box = QRectF(right.left(), right.top(), right.width(), right.height() * 0.54)
+    iso_box = QRectF(right.left(), sec_box.bottom(), right.width(), right.height() - sec_box.height())
+    # Uzun ince parçada açınım sayfayı boydan boya kaplar, diğer iki görünüş altına iner
+    wide = QRectF(body.left(), body.top(), body.width(), body.height() * 0.47)
+    if _flat_layout(wide.adjusted(10, 28, -10, -8), sec, lang)[2] > 1.25 * _flat_layout(
+        flat_box.adjusted(10, 28, -10, -8), sec, lang
+    )[2]:
+        flat_box = wide
+        sec_box = QRectF(body.left(), wide.bottom(), body.width() / 2.0, body.height() - wide.height())
+        iso_box = sec_box.translated(sec_box.width(), 0.0)
+    vertical = _draw_flat(p, panel(flat_box, t("pdf.card_flat", lang)), res, sec, outer, inner, holes, lang)
+    draw_folded_section(
+        p, panel(sec_box, t("pdf.card_sec_inner" if dim_mode == "INNER" else "pdf.card_sec_outer", lang)), sec, lang=lang
     )
-    sec_area = _draw_card_frame(right_top, sec_title)
-    draw_folded_section(p, sec_area, sec, compact=False, lang=lang)
+    _draw_iso(p, panel(iso_box, t("pdf.card_iso", lang)).adjusted(30, 0, -30, -4), sec, outer, inner, holes)
 
-    # --- SAĞ ALT KART: 3. Abkant Operatör Büküm Tablosu ---
-    tab_area = _draw_card_frame(right_bot, t("pdf.card_table", lang))
-    col_specs = [
-        (t("pdf.col_no", lang), 0.06),
-        (t("pdf.col_left", lang), 0.16),
-        (t("pdf.col_right", lang), 0.16),
-        (t("pdf.col_dir", lang), 0.11),
-        (t("pdf.col_angle", lang), 0.16),
-        (t("pdf.col_inner", lang), 0.19),
-        (t("pdf.col_len", lang), 0.16),
+    # --- Tablo ---
+    froms = ("pdf.from_left", "pdf.from_right") if vertical else ("pdf.from_bottom", "pdf.from_top")
+    cols = [
+        (t("pdf.col_no", lang), 0.08), (t("pdf.col_dir", lang), 0.16), (t("pdf.col_inner", lang), 0.17),
+        (t(froms[0], lang), 0.15), (t(froms[1], lang), 0.15), (t("pdf.col_len", lang), 0.12),
+        (t("pdf.col_radius", lang), 0.07), (t("pdf.col_angle", lang), 0.10),
     ]
-    tw_tot = tab_area.width()
-    rh = 24.0
-    th_hdr = 24.0
-    tx0, ty0 = tab_area.left(), tab_area.top()
-
-    # Tablo başlığı (sütun genişliğine göre taşma olmadan otomatik punto sığdırma)
-    p.fillRect(QRectF(tx0, ty0, tw_tot, th_hdr), QColor("#e2e8f0"))
-    p.setPen(QColor("#1e293b"))
-    cx_t = tx0
-    for cname, frac in col_specs:
-        cw_t = tw_tot * frac
-        avail_w = max(12.0, cw_t - 4.0)
-        hdr_f = _font(10, bold=True)
-        for sz in (10, 9, 8):
-            cand = _font(sz, bold=True)
-            if QFontMetricsF(cand).horizontalAdvance(cname) <= avail_w:
-                hdr_f = cand
-                break
-            hdr_f = cand
-        p.setFont(hdr_f)
-        p.drawText(QRectF(cx_t + 2, ty0, cw_t - 4, th_hdr), Qt.AlignCenter, cname)
-        cx_t += cw_t
-
-    ty_r = ty0 + th_hdr
-    p.setFont(_font(10))
-    for i_r, row in enumerate(sec["schedule"]):
-        r_h = rh if row["alt_from_start"] is None else 32.0
-        row_rect = QRectF(tx0, ty_r, tw_tot, r_h)
-        if i_r % 2 == 1:
-            p.fillRect(row_rect, QColor("#f8fafc"))
-        p.setPen(QPen(QColor("#e2e8f0"), 0.8))
-        p.drawLine(QPointF(tx0, ty_r + r_h), QPointF(tx0 + tw_tot, ty_r + r_h))
-
-        s_str = core.fmt_mm(row["from_start"])
-        e_str = core.fmt_mm(row["from_end"])
-        if row["alt_from_start"] is not None:
-            top_w, bot_w = t("pdf.top_lbl", lang), t("pdf.bot_lbl", lang)
-            s_str = f"{top_w}: {core.fmt_mm(row['from_start'])}\n{bot_w}: {core.fmt_mm(row['alt_from_start'])}"
-            e_str = f"{top_w}: {core.fmt_mm(row['from_end'])}\n{bot_w}: {core.fmt_mm(row['alt_from_end'])}"
-        dir_str = t("pdf.dir_up", lang) if row["dir_up"] else t("pdf.dir_down", lang)
-        vals_r = [
-            f"B{row['index']}",
-            s_str,
-            e_str,
-            dir_str,
-            f"{core.format_angle_val(row['bend_angle'])}°",
-            f"{core.format_angle_val(row['inner_angle'])}°",
-            core.fmt_mm(row["bend_len"]),
-        ]
-        cx_t = tx0
-        for idx_c, ((_, frac), v_txt) in enumerate(zip(col_specs, vals_r)):
-            cw_t = tw_tot * frac
-            if idx_c in (0, 5):
-                p.setFont(_font(11, bold=True))
-                p.setPen(QColor("#1e3a8a") if idx_c == 0 else QColor("#b91c1c"))
-            elif idx_c == 3:
-                p.setFont(_font(10, bold=True))
-                p.setPen(QColor("#0f766e") if row["dir_up"] else QColor("#7c3aed"))
+    p.fillRect(QRectF(page.left(), tab_top, page.width(), head_h), QColor("#e4e4e4"))
+    px = int(min(20.0, row_h * 0.62)) if not tapered else 15
+    # Konik parçada her kenarın kendi dayaması: kenarın kâğıttaki yeri yazılır
+    names = _edge_names(sec, vertical, lang) if tapered else ("", "")
+    for i in range(-1, len(sched)):
+        y = tab_top + (head_h + i * row_h if i >= 0 else 0.0)
+        h = row_h if i >= 0 else head_h
+        x = page.left()
+        if i < 0:
+            vals = [c[0] for c in cols]
+        else:
+            r = sched[i]
+            d1, d2 = _mm(r["from_start"]), _mm(r["from_end"])
+            if tapered:
+                d1 = f"{names[0]}: {d1}\n{names[1]}: {_mm(r['alt_from_start'])}"
+                d2 = f"{names[0]}: {d2}\n{names[1]}: {_mm(r['alt_from_end'])}"
+            vals = [
+                f"B{r['index']}", t("pdf.dir_up" if r["dir_up"] else "pdf.dir_down", lang),
+                f"{core.format_angle_val(r['inner_angle'])}°", d1, d2, _mm(r["bend_len"]),
+                f"{r['radius']:g}" if r["radius"] else "—", f"{core.format_angle_val(r['bend_angle'])}°",
+            ]
+        p.setPen(QPen(ink, 1.0))
+        p.drawLine(QPointF(page.left(), y), QPointF(page.right(), y))
+        for c, ((_, frac), val) in enumerate(zip(cols, vals)):
+            w = page.width() * frac
+            cell = QRectF(x + 4, y, w - 8, h)
+            p.setPen(ink)
+            if "\n" in val:
+                p.setFont(_font(px, bold=True))
+                p.drawText(cell, Qt.AlignCenter, val)
             else:
-                p.setFont(_font(10))
-                p.setPen(QColor("#1f2937"))
-            p.drawText(QRectF(cx_t + 3, ty_r + 1, cw_t - 6, r_h - 2), Qt.AlignCenter, v_txt)
-            cx_t += cw_t
-        ty_r += r_h
+                _fit_text(p, cell, Qt.AlignCenter, val, 13 if i < 0 else px, i < 0 or c < 5)
+            x += w
+            if c < len(cols) - 1:
+                p.setPen(QPen(ink, 0.6))
+                p.drawLine(QPointF(x, y), QPointF(x, y + h))
 
-    # Operatör açıklayıcı notlar
-    note_y = ty_r + 8
-    if note_y + 20 < tab_area.bottom():
-        warns_pdf: list[str] = []
-        if sec.get("is_tapered"):
-            warns_pdf.append(t("pdf.warn_tapered", lang))
-        if sec.get("bd_zero"):
-            warns_pdf.append(t("pdf.warn_bd_zero", lang))
-        for w_msg in warns_pdf:
-            warn_r = QRectF(tx0, note_y, tw_tot, 22.0)
-            p.fillRect(warn_r, QColor("#fef3c7"))
-            p.setPen(QPen(QColor("#d97706"), 0.8))
-            p.drawRect(warn_r)
-            p.setFont(_font(10, bold=True))
-            p.setPen(QColor("#92400e"))
-            p.drawText(warn_r.adjusted(6, 0, -6, 0), Qt.AlignLeft | Qt.AlignVCenter, w_msg)
-            note_y += 25.0
-        p.setFont(_font(10))
-        p.setPen(QColor("#475569"))
-        op_note = t("pdf.op_note", lang)
-        p.drawText(
-            QRectF(tx0, note_y, tw_tot, max(24.0, tab_area.bottom() - note_y)),
-            Qt.AlignLeft | Qt.AlignTop | Qt.TextWordWrap,
-            op_note,
-        )
+    y = tab_top + tab_h
+    p.setPen(QPen(ink, 1.0))
+    p.drawLine(QPointF(page.left(), y), QPointF(page.right(), y))
+    for msg in warns:
+        p.setPen(ink)
+        mark = QRectF(page.left() + 10, y + 3, 18, 18)
+        p.fillRect(mark, ink)
+        _fit_text(p, QRectF(mark.right() + 8, y, page.width() - 50, 24), left_mid, msg, 15, True)
+        p.setPen(QColor("#ffffff"))
+        p.drawText(mark, Qt.AlignCenter, "!")
+        y += 24.0
+    p.setPen(ink)
+    _fit_text(p, QRectF(page.left() + 10, y, page.width() - 20, note_h), left_mid, t("pdf.op_note", lang), 13)
 
+    # Çerçeveler en son: çizimlerin üstünde kesintisiz kalır
+    p.setBrush(Qt.NoBrush)
+    p.setPen(QPen(ink, 1.0))
+    p.drawLine(QPointF(page.left(), body.top()), QPointF(page.right(), body.top()))
+    for box in (flat_box, sec_box, iso_box):
+        p.drawRect(box)
+    p.setPen(QPen(ink, 2.0))
+    p.drawRect(page)
     p.restore()
+
+
+def _edge_names(sec: dict, vertical: bool, lang: str) -> tuple[str, str]:
+    """Konik parçada ana ve ikinci zincirin kenar adı, kâğıttaki yönüyle (üst/alt veya sol/sağ)."""
+    key = sec["primary_chain"]["edge_key"]
+    # Düşey büküm çizgisi: X ekseni olduğu gibi, Y ekseni saat yönünde döner (sol kenar üste gelir)
+    # Yatay büküm çizgisi: Y ekseni olduğu gibi, X ekseni ters yönde döner (üst kenar sola gelir)
+    first = key in ("top", "left")
+    pair = ("pdf.top_lbl", "pdf.bot_lbl") if vertical else ("pdf.left_lbl", "pdf.right_lbl")
+    a, b = t(pair[0], lang), t(pair[1], lang)
+    return (a, b) if first else (b, a)
 
 
 def export_bend_pdf(
@@ -710,7 +839,7 @@ def render_page_to_png(
     standard: str = "AUTO",
 ) -> str:
     """Test ve önizleme amaçlı tek sayfa Abkant Büküm Föyünü yüksek çözünürlüklü PNG'ye çizer."""
-    img = QImage(1680, 1185, QImage.Format_ARGB32)
+    img = QImage(1680, 1185, QImage.Format_RGB32)
     img.fill(QColor("#ffffff"))
     p = QPainter(img)
     try:
