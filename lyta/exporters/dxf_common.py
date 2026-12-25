@@ -10,14 +10,10 @@ from ezdxf.enums import TextEntityAlignment
 from ezdxf.math import bulge_to_arc
 
 from lyta.core.config import Settings
-from lyta.core.dstv import (
-    _extract_dstv_blocks,
-    parse_contours_with_bulge,
-    parse_data_line,
-)
 from lyta.core.marking import build_dashed_segments
 from lyta.core.models import Hole, KIND_BENT, PartResult
 from lyta.core.section import compute_section_solid_quads
+from lyta.core.shape import extract_shape as extract_plate_dxf_geometry  # noqa: F401 (dışa açık ad)
 from lyta.core.standards import PROJ_FIRST_ANGLE
 from lyta.core.utils import (
     _clean_dxf_tr_text,
@@ -27,36 +23,6 @@ from lyta.core.utils import (
     format_angle_val,
 )
 from lyta.i18n import t
-
-def _dstv_points_to_lwpoly(pts_r: list[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
-    """DSTV kontur noktalarını (x, y, radyüs) kapalı LWPOLYLINE (x, y, bulge) listesine çevirir."""
-    cleaned: list[tuple[float, float, float]] = []
-    for x, y, r in pts_r:
-        if cleaned and math.hypot(x - cleaned[-1][0], y - cleaned[-1][1]) < 1e-4:
-            if abs(r) > 1e-6:
-                cleaned[-1] = (cleaned[-1][0], cleaned[-1][1], r)
-            continue
-        cleaned.append((x, y, r))
-    if len(cleaned) >= 3 and math.hypot(cleaned[-1][0] - cleaned[0][0], cleaned[-1][1] - cleaned[0][1]) < 0.01:
-        cleaned.pop()
-    if len(cleaned) < 2:
-        return []
-
-    n = len(cleaned)
-    out: list[tuple[float, float, float]] = []
-    for i in range(n):
-        x0, y0, r0 = cleaned[i]
-        x1, y1, _ = cleaned[(i + 1) % n]
-        bulge = 0.0
-        if abs(r0) > 1e-6:
-            chord = math.hypot(x1 - x0, y1 - y0)
-            if chord > 1e-6 and abs(r0) >= chord / 2.0 - 1e-3:
-                rad = max(abs(r0), chord / 2.0)
-                half_angle = math.asin(min(1.0, chord / (2.0 * rad)))
-                bulge = math.copysign(math.tan(half_angle / 2.0), r0)
-        out.append((round(x0, 4), round(y0, 4), bulge))
-    return out
-
 
 def _lwpoly_bbox(verts: list[tuple[float, float, float]]) -> tuple[float, float, float, float]:
     """Bulge yaylarını da hesaba katarak kapalı LWPOLYLINE sınır kutusunu döner."""
@@ -96,43 +62,6 @@ def _slot_to_lwpoly(h: Hole, dx: float, dy: float) -> list[tuple[float, float, f
         (round(c2x + nx * r, 4), round(c2y + ny * r, 4), 0.0),
         (round(c1x + nx * r, 4), round(c1y + ny * r, 4), 1.0),
     ]
-
-def extract_plate_dxf_geometry(
-    lines: list[str],
-) -> tuple[list[tuple[float, float, float]], list[list[tuple[float, float, float]]], list[Hole]]:
-    """DXF ihracı için dış kontur (bulge'lu), iç konturlar ve tekrarları ayıklanmış delikleri döner."""
-    outer: list[tuple[float, float, float]] = []
-    inner: list[list[tuple[float, float, float]]] = []
-    holes: list[Hole] = []
-    seen_holes: set[tuple[float, float, float, float, float]] = set()
-    for tag, bl in _extract_dstv_blocks(lines):
-        if tag == "AK":
-            pts_r = parse_contours_with_bulge(bl).get("v")
-            if pts_r and not outer:
-                outer = _dstv_points_to_lwpoly(pts_r)
-        elif tag == "IK":
-            pts_r = parse_contours_with_bulge(bl).get("v")
-            if pts_r:
-                poly = _dstv_points_to_lwpoly(pts_r)
-                if len(poly) >= 3:
-                    inner.append(poly)
-        elif tag == "BO":
-            for l in bl:
-                face, toks = parse_data_line(l)
-                if face not in (None, "v") or len(toks) < 3:
-                    continue
-                d = toks[2][0]
-                if d <= 0:
-                    continue
-                ex = ey = 0.0
-                if len(toks) >= 7 and toks[3][1] == "l":
-                    ex, ey = toks[4][0], toks[5][0]
-                hl = Hole(toks[0][0], toks[1][0], d, ex, ey)
-                key = (round(hl.x, 3), round(hl.y, 3), round(hl.d, 3), round(hl.ex, 3), round(hl.ey, 3))
-                if key not in seen_holes:
-                    seen_holes.add(key)
-                    holes.append(hl)
-    return outer, inner, holes
 
 def dxf_thickness_folder(thickness: float, lang: str | None = None) -> str:
     """Kalınlık değerine göre DXF alt klasör adını döner (örn. '8mm', '12.5mm')."""

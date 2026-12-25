@@ -47,6 +47,11 @@ Tüm veri modelleri, DSTV ayrıştırma, büküm matematiği, 3B kesit projeksiy
 | `lyta/core/models.py` | Temel veri yapıları | `KIND_PLATE`, `KIND_BENT`, `KIND_MANUAL`, `KIND_SKIP`, `KIND_ERROR`, `Hole`, `BendLine`, `PartResult`, `ConversionReport` |
 | `lyta/core/dstv.py` | DSTV (`.nc1`) okuyucu, blok ayrıştırıcı, malzeme eşleyici | `Nc1`, `read_text`, `map_material`, `parse_data_line`, `parse_contours`, `parse_contours_with_bulge`, `extract_plate_geometry`, `list_nc1` |
 | `lyta/core/marking.py` | Tek çizgili vektör font (`STICK_FONT`), markalama yerleşimi, `SI` bloğu | `STICK_FONT`, `build_mark_text`, `build_vector_text_strokes`, `place_mark_text`, `place_bend_angle_marks`, `inject_si_block`, `sanitize_dxf_text` |
+| `lyta/core/shape.py` | Yaylar dahil kesin şekil: alan, kesim boyu, iki şeklin aynılığı (dönme/aynalama), üst üste oturtma | `extract_shape`, `Shape`, `same_shape`, `best_overlay`, `flatten` |
+| `lyta/core/compare.py` | Revizyon karşılaştırma ve "yalnız farkları kes" durumu | `compare_revisions`, `CompareItem`, `suggest_previous`, `apply_delta`, `clear_delta`, `folder_stamp` |
+| `lyta/core/checks.py` | Kesim öncesi delik kontrolleri | `cut_warnings` |
+| `lyta/core/summary.py` | Ağırlık, alan, kesim boyu özeti ve aynı şekilli parçalar | `material_summary`, `part_weight`, `duplicate_groups` |
+| `lyta/core/updater.py` | Sürüm denetimi, SHA-256 doğrulamalı indirme, çalışan exe'yi değiştirme | `fetch_latest_version`, `download_update`, `swap_executable` |
 | `lyta/core/bending.py` | Büküm matematiği (`DIN 6935` / `KFACTOR` / `TFACTOR`) ve açınım | `din6935_k`, `bend_params`, `bend_deduction`, `unfold_l`, `parse_ka_blocks`, `process_ka_plate` |
 | `lyta/core/section.py` | 1:1 kıvrılmış kesit, dolu çelik tarama dörtgenleri ve 3 ortografik görünüş | `compute_bend_section_data`, `compute_section_solid_quads`, `compute_bent_3views_data` |
 | `lyta/core/standards.py` | Teknik resim standart profilleri (`ISO 128 / DIN` ve `ASME Y14.3`) | `DrawingStandardSpec`, `STANDARDS`, `PROJ_FIRST_ANGLE`, `PROJ_THIRD_ANGLE`, `resolve_standard` |
@@ -66,11 +71,13 @@ Masaüstü arayüzü ile harici otomasyon/CLI betiklerinin ortak giriş katmanı
 - **`lyta/engine/analyzer.py`**
   - `analyze_file(path, settings) -> PartResult`: Tek `.nc1` dosyasını sınıflandırır (`PLATE` / `BENT` / `MANUAL` / `SKIP` / `ERROR`), büküm açınımını ve markalama yerleşimini hesaplar; `qty <= 0` override'ı olan parçaları `KIND_SKIP` olarak ayırır.
   - `analyze_directory(folder, settings) -> list[PartResult]`: Klasördeki tüm `.nc1` dosyalarını sıralı analiz eder.
+  - `analyze_revision(folder, settings) -> list[PartResult]`: Karşılaştırma için parça ayarları ve lazer yazısı olmadan okur.
   - `preview_geometry(res) -> dict | None`: Önizleme için 2B dış/iç kontur, delikler, büküm çizgileri ve markalama verisini döner.
 - **`lyta/engine/pipeline.py`**
   - `write_outputs(res, settings, out_dir, used_dxf_names=None) -> list[str]`: `DXF` / `NC1` / `BOTH` formatı, kalınlık + `Bukumlu\` alt klasörleme ve `bend_section_only` kurallarını uygular.
   - `LytaEngine`:
     - `analyze_file(path)`, `analyze_directory(folder)`, `preview_geometry(res)`
+    - `compare(old_dir, new_dir) -> list[CompareItem]`, `build_package(report, results, source_dir) -> str`
     - `resolve_output_dir(source_dir) -> str | None`
     - `convert(results, source_dir, output_dir=None, *, on_progress=None, on_log=None) -> ConversionReport`: Parça döngüsü, `tum_kesimler.dxf`, `parca_listesi.csv` ve (etkinse lazy import ile) `abkant_bukum_foyu.pdf` üretimini tek merkezden yürütür.
 
@@ -86,7 +93,9 @@ Her çıktı biçimi ayrı bir modülde bulunur:
 | `lyta/exporters/dxf_part.py` | Tekil parça 1:1 DXF (`export_dxf`) — düz açınım + `KESİT A-A` veya `bend_section_only` 3 görünüş | `ezdxf` |
 | `lyta/exporters/dxf_overview.py` | Kategorilere göre çerçeveli toplu 1:1 özet DXF (`tum_kesimler.dxf` — `export_overview_dxf`) | `ezdxf` |
 | `lyta/exporters/nc1.py` | DSTV `.nc1` çıktı yazıcısı ve `.bak` yedekleme (`write_nc1`) | stdlib |
-| `lyta/exporters/csv_report.py` | UTF-8 BOM'lu `parca_listesi.csv` raporu (`write_part_list_csv`) | stdlib |
+| `lyta/exporters/csv_report.py` | UTF-8 BOM'lu `parca_listesi.csv` ve `malzeme_ozeti.csv` (`write_part_list_csv`, `write_summary_csv`) | stdlib |
+| `lyta/exporters/pdf_part_list.py` | Resimli parça listesi PDF (`export_part_list_pdf`) | `PySide6.QtGui` |
+| `lyta/exporters/package.py` | Gönderim paketi ZIP (`build_package`) | stdlib + lazy PDF |
 | `lyta/exporters/pdf_bend_sheet.py` | 300-DPI A4 / US Letter yatay Abkant Büküm Föyü PDF (`export_bend_pdf`) ve 2B `QPainter` kesit çizici (`draw_folded_section`) | `PySide6.QtGui` |
 
 ---
@@ -98,7 +107,9 @@ Her çıktı biçimi ayrı bir modülde bulunur:
   - `theme.py`: Açık tema renk paleti (`C`), QSS, `assets/app.ico` kaynak çözümleyicisi (`resource_path`).
   - `widgets.py`: `PartPreview`, `StatChip`, `NumItem`, `QtyDelegate`, kart yardımcıları.
   - `dialogs.py`: `LytaDialog`, `ConvertSummaryDialog`, bilgi/uyarı/onay pencereleri.
-  - `main_window.py`: `MainWindow` (`LytaEngine` üzerinden çalışır; 4 alt-sekmeli Ayarlar, tek `StatChip` filtre şeridi, anlık `_retranslate_ui()`).
+  - `compare_dialog.py`: `CompareDialog`, `OverlayView`, `SummaryDialog`.
+  - `pages.py`: `TeklaPage`, `AboutPage` (güncelleme).
+  - `main_window.py`: `MainWindow` (`LytaEngine` üzerinden çalışır; konu listeli Ayarlar, tek `StatChip` filtre şeridi, anlık `_retranslate_ui()`).
 
 ---
 

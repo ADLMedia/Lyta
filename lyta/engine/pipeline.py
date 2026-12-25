@@ -10,6 +10,7 @@ import os
 from typing import Callable
 
 from lyta import exporters
+from lyta.core.compare import CompareItem, compare_revisions
 from lyta.core.config import Settings
 from lyta.core.models import (
     ConversionReport,
@@ -22,7 +23,7 @@ from lyta.core.models import (
 )
 from lyta.core.standards import resolve_standard
 from lyta.core.utils import detect_project_name, fmt_thk, format_bend_label
-from lyta.engine.analyzer import analyze_directory, analyze_file, preview_geometry
+from lyta.engine.analyzer import analyze_directory, analyze_file, analyze_revision, preview_geometry
 from lyta.i18n import t as tr
 
 ProgressCallback = Callable[
@@ -112,6 +113,15 @@ class LytaEngine:
         if not src:
             return None
         return os.path.join(src, default_output_folder(fmt, s.language))
+
+    def compare(self, old_dir: str, new_dir: str) -> list[CompareItem]:
+        """İki revizyon klasörünü karşılaştırır."""
+        s = self.settings
+        return compare_revisions(analyze_revision(old_dir, s), analyze_revision(new_dir, s), s.language)
+
+    def build_package(self, report: ConversionReport, results: list[PartResult], source_dir: str) -> str:
+        """Son dönüştürmeyi kesimciye gönderilecek ZIP dosyası yapar (PySide6 gerekir)."""
+        return exporters.build_package(report, results, self.settings, source_dir)
 
     @staticmethod
     def count_kinds(results: list[PartResult]) -> dict[str, int]:
@@ -226,6 +236,14 @@ class LytaEngine:
                 _log(tr("log.written", lang, path=report.csv_path))
             except Exception as ex:
                 _log(tr("log.write_failed", lang, name=tr("out.file_csv", lang), err=ex))
+
+        if s.dxf_export_csv:
+            sum_dir = dxf_root_dir if fmt != "NC1" else (output_dir or src_dir)
+            try:
+                report.summary_path = exporters.write_summary_csv(todo, sum_dir, lang)
+                _log(tr("log.written", lang, path=report.summary_path))
+            except Exception as ex:
+                _log(tr("log.write_failed", lang, name=tr("out.file_summary", lang), err=ex))
 
         bent_todo = [r for r in todo if r.kind == KIND_BENT and r.bend_info]
         if s.export_bend_pdf and bent_todo:

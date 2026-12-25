@@ -182,7 +182,11 @@ QComboBox QAbstractItemView {{
 }}
 QToolTip {{ background: {C['header']}; color: #ffffff; border: none; padding: 5px 8px; border-radius: 4px; }}
 #DialogBody {{ background: #ffffff; }}
-#TableInfo {{ color: {C['muted']}; padding: 8px 12px; border-top: 1px solid {C['border']}; }}
+#TableInfo {{ border-top: 1px solid {C['border']}; }}
+#TableInfo QLabel {{ color: {C['muted']}; }}
+QPushButton#LinkBtn {{ border: none; background: transparent; color: {C['accent']}; padding: 4px 8px; }}
+QPushButton#LinkBtn:hover {{ text-decoration: underline; }}
+#DeltaBar {{ background: #eef4ff; border: 1px solid #b7ccf2; border-radius: 8px; }}
 QPushButton#FileLink {{
     background: #f7f9fc; border: 1px solid {C['border']}; border-radius: 6px; padding: 6px 12px; text-align: left;
 }}

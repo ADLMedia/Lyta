@@ -101,7 +101,11 @@ class Settings:
     window_geometry: str = ""          # pencere konumu ve boyutu (base64)
     split_sizes: list[int] = field(default_factory=list)
     tekla_skip: list[str] = field(default_factory=list)  # kullanıcının bağlantıyı bilerek kaldırdığı Tekla sürümleri
+    check_cut: bool = True             # kesim öncesi kontrol
+    check_hole_ratio: float = 1.0      # en küçük delik çapı = oran × kalınlık
+    check_edge_ratio: float = 0.5      # delik çevresinde kalan en az malzeme = oran × kalınlık
     overrides: dict[str, dict] = field(default_factory=dict)
+    deltas: dict[str, dict] = field(default_factory=dict)   # klasör -> "yalnız farkları kes" durumu
 
     @classmethod
     def load(cls, path: str | None = None) -> "Settings":
@@ -113,6 +117,8 @@ class Settings:
             known = {k: v for k, v in data.items() if k in cls.__dataclass_fields__}
             if not isinstance(known.get("overrides"), dict):
                 known["overrides"] = {}
+            if not isinstance(known.get("deltas"), dict):
+                known["deltas"] = {}
             if ver < 36:
                 known["dxf_include_display"] = True
                 known["export_bend_pdf"] = True

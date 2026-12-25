@@ -3,7 +3,7 @@ Lyta Nest Converter — Tekla DSTV (.nc1) analiz, büküm açınım ve 1:1 DXF/N
 """
 from __future__ import annotations
 
-__version__ = "1.8.0"
+__version__ = "2.0.0"
 APP_SHORT = "Lyta"
 APP_NAME = "Lyta Nest Converter"
 APP_VERSION = __version__

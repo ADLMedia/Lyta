@@ -709,5 +709,140 @@ class TestTeklaInstall(unittest.TestCase):
                 self.assertEqual(w.s.tekla_skip, ["2026.0"])
 
 
+
+def _plate(piece: str, qty: int, thk: float, pts, holes=(), material: str = "S235JR") -> str:
+    """Basit düz sac NC1 metni."""
+    w, h = max(p[0] for p in pts), max(p[1] for p in pts)
+    head = ["ST", "  1", f"  {piece}", "  1", f"  {piece}", f"  {material}", f"  {qty}", f"  PL{thk:g}", "  B"]
+    head += [f"{v:11.2f}" for v in (w, h, thk, thk, thk, 0, 0, 0, 0, 0, 0, 0)] + [""] * 4 + ["AK"]
+    ring = [*pts, pts[0]]
+    head += [f"  v{x:11.2f}u{y:10.2f}       0.00" if not i else f"   {x:11.2f} {y:10.2f}       0.00" for i, (x, y) in enumerate(ring)]
+    if holes:
+        head += ["BO"] + [f"  v{x:11.2f}u{y:10.2f}{d:11.2f}" for x, y, d in holes]
+    return "\n".join(head + ["EN", ""])
+
+
+def _rect(w: float, h: float):
+    return [(0, 0), (w, 0), (w, h), (0, h)]
+
+
+class RevisionTests(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.old = pathlib.Path(tmp.name) / "Job REV01" / "DSTV"
+        self.new = pathlib.Path(tmp.name) / "Job REV02" / "DSTV"
+        holes = [(30, 30, 18), (30, 70, 18)]
+        for folder, parts in (
+            (self.old, [("A", 10, 8, _rect(200, 100), holes), ("B", 5, 8, _rect(150, 90)), ("C", 4, 8, _rect(90, 90)),
+                        ("D", 7, 6, _rect(300, 50)), ("E", 9, 8, _rect(120, 80), [(20, 20, 14)])]),
+            (self.new, [("A", 12, 8, _rect(200, 100), holes), ("B", 5, 10, _rect(150, 90)), ("X", 4, 8, _rect(90, 90)),
+                        ("E", 9, 8, _rect(80, 120), [(60, 20, 14)]), ("F", 2, 8, _rect(400, 40))]),
+        ):
+            folder.mkdir(parents=True)
+            for p in parts:
+                (folder / f"{p[0]}.nc1").write_text(_plate(*p))
+        self.s = Settings()
+
+    def test_compare_revisions(self) -> None:
+        items = {i.piece: i for i in LytaEngine(self.s).compare(str(self.old), str(self.new))}
+        self.assertEqual(
+            {k: (i.status, i.to_cut) for k, i in items.items()},
+            {"A": ("QTY", 2), "B": ("CHANGED", 5), "X": ("RENAMED", 0), "D": ("REMOVED", 0),
+             "E": ("SAME", 0), "F": ("NEW", 2)},      # E yalnız 90° dönmüş
+        )
+        self.assertIn("8 → 10", items["B"].reasons[0])
+
+    def test_small_shift_is_a_change(self) -> None:
+        (self.new / "A.nc1").write_text(_plate("A", 10, 8, _rect(200, 100), [(30.5, 30, 18), (30, 70, 18)]))
+        items = {i.piece: i for i in LytaEngine(self.s).compare(str(self.old), str(self.new))}
+        self.assertEqual((items["A"].status, items["A"].to_cut), ("CHANGED", 10))
+
+    def test_delta_is_applied_and_fully_undone(self) -> None:
+        from lyta.core.compare import active_delta, apply_delta, clear_delta, folder_stamp
+        eng = LytaEngine(self.s)
+        self.s.set_override(str(self.new / "F.nc1"), PartOverride(include=False))     # kullanıcı çıkarmıştı
+        self.s.set_override(str(self.new / "B.nc1"), PartOverride(material="SS"))
+        before = dict(self.s.overrides)
+        items = eng.compare(str(self.old), str(self.new))
+        apply_delta(self.s, str(self.new), str(self.old), items, eng.analyze_directory(str(self.new)))
+        got = {r.piece: r.qty for r in eng.analyze_directory(str(self.new)) if r.kind == "PLATE"}
+        self.assertEqual(got, {"A": "2", "B": "5"})
+        self.assertEqual(active_delta(self.s, str(self.new))["stamp"], folder_stamp(str(self.new)))
+        (self.new / "A.nc1").write_text(_plate("A", 99, 8, _rect(200, 100)))
+        self.assertNotEqual(active_delta(self.s, str(self.new))["stamp"], folder_stamp(str(self.new)))
+        self.assertTrue(clear_delta(self.s, str(self.new)))
+        self.assertEqual(self.s.overrides, before)
+        self.assertEqual(self.s.deltas, {})
+
+    def test_suggest_previous(self) -> None:
+        from lyta.core.compare import suggest_previous
+        self.assertEqual(suggest_previous(str(self.new)), str(self.old))
+        self.assertEqual(suggest_previous(str(self.old)), "")
+
+    def test_area_and_cut_length_with_arcs(self) -> None:
+        import math
+        from lyta.core.shape import Shape
+        from lyta.core.models import Hole
+        # 100×60 sac, bir köşesi R20 yuvarlak; bir Ø10 delik ve bir 10×30 oval
+        q = math.tan(math.pi / 8)
+        sh = Shape([(0, 0, 0), (80, 0, q), (100, 20, 0), (100, 60, 0), (0, 60, 0)], [], [Hole(20, 20, 10), Hole(50, 30, 10, 20, 0)])
+        self.assertAlmostEqual(sh.area, 6000 - 400 * (1 - math.pi / 4) - 25 * math.pi - (200 + 25 * math.pi), places=3)
+        self.assertAlmostEqual(sh.cut_length, 320 - 40 + 10 * math.pi + 10 * math.pi + (10 * math.pi + 40), places=3)
+
+    def test_cut_warnings(self) -> None:
+        def warn(holes, thk=10):
+            p = self.new / "W.nc1"
+            p.write_text(_plate("W", 1, thk, _rect(200, 100), holes))
+            return analyze_file(str(p), Settings(language="en")).warnings
+        self.assertEqual(warn([(50, 50, 12), (100, 50, 12)]), [])
+        self.assertIn("small", warn([(50, 50, 8)])[0])
+        self.assertIn("edge", warn([(9, 50, 12)])[0])
+        self.assertIn("cuts through", warn([(4, 50, 12)])[0])
+        self.assertIn("Two holes", warn([(50, 50, 12), (65, 50, 12)])[0])
+
+    def test_package_contents(self) -> None:
+        import zipfile
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtWidgets import QApplication
+        _app = QApplication.instance() or QApplication([])
+        eng = LytaEngine(Settings(output_format="DXF"))
+        parts = eng.analyze_directory(str(self.new))
+        rep = eng.convert(parts, str(self.new), str(self.new / "out"))
+        names = zipfile.ZipFile(eng.build_package(rep, parts, str(self.new))).namelist()
+        self.assertEqual(sum(n.startswith("DXF/") for n in names), 5)
+        self.assertFalse(any("tum_kesimler" in n for n in names))
+        self.assertTrue({"parca_listesi.csv", "malzeme_ozeti.csv", "resimli_parca_listesi.pdf"} <= set(names))
+
+    def test_update_is_verified_and_reversible(self) -> None:
+        import hashlib
+        import io
+        from unittest import mock
+        from lyta.core import updater
+        exe = self.new / "Lyta.exe"
+        exe.write_bytes(b"old")
+
+        def fake(good):
+            def _open(url, timeout):
+                body = b"new" if url.endswith(".exe") else hashlib.sha256(b"new" if good else b"x").hexdigest().encode()
+                resp = io.BytesIO(body)
+                resp.headers = {"Content-Length": str(len(body))}
+                return resp
+            return _open
+
+        with mock.patch.object(updater, "_open", fake(False)), self.assertRaises(ValueError):
+            updater.download_update("9.0.0", str(exe) + ".new")
+        self.assertFalse(pathlib.Path(str(exe) + ".new").exists())
+        with mock.patch.object(updater, "_open", fake(True)):
+            new = updater.download_update("9.0.0", str(exe) + ".new")
+        updater.swap_executable(new, str(exe))
+        self.assertEqual(exe.read_bytes(), b"new")
+        with self.assertRaises(OSError):      # yeni dosya yoksa eskisi yerinde kalmalı
+            updater.swap_executable(str(exe) + ".yok", str(exe))
+        self.assertEqual(exe.read_bytes(), b"new")
+        with self.assertRaises(ValueError):
+            updater.download_update("9.0.0/../x", str(exe) + ".new")
+
+
 if __name__ == "__main__":
     unittest.main()

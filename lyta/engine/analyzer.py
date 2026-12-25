@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import os
 import re
+from dataclasses import replace
 
 from lyta.core.bending import parse_ka_blocks, process_ka_plate, unfold_l
+from lyta.core.checks import cut_warnings
 from lyta.core.config import Settings
 from lyta.core.dstv import (
     F_CODE,
@@ -175,6 +177,9 @@ def analyze_file(path: str, s: Settings) -> PartResult:
             res.changes.append(t("part.det_hole_flipped", lang))
             part_notes.append(t("status.flipped", lang))
 
+    if s.check_cut and res.output_lines and not (res.kind == KIND_BENT and s.bend_section_only):
+        res.warnings += cut_warnings(res.output_lines, res.thickness, s)
+
     # Opsiyonel lazer yazısı (SI / DXF markalama) + opsiyonel büküm açısı kazıma
     mtext_si = build_mark_text(res.piece, os.path.dirname(path), s, ov, preserve_turkish=False)
     mtext_dxf = build_mark_text(res.piece, os.path.dirname(path), s, ov, preserve_turkish=True)
@@ -228,6 +233,15 @@ def analyze_file(path: str, s: Settings) -> PartResult:
 def analyze_directory(folder: str, s: Settings) -> list[PartResult]:
     """Klasördeki tüm DSTV (.nc1) dosyalarını analiz edip PartResult listesi döner."""
     return [analyze_file(path, s) for path in list_nc1(folder)]
+
+
+def analyze_revision(folder: str, s: Settings) -> list[PartResult]:
+    """Karşılaştırma için: parça ayarları ve lazer yazısı olmadan, dosyada ne varsa onu okur."""
+    plain = replace(
+        s, overrides={}, deltas={}, mark_enabled=False, bend_mark_angle=False, check_cut=False,
+        unfold_l=True, bend_section_only=False, material_mode="NONE",
+    )
+    return analyze_directory(folder, plain)
 
 
 def preview_geometry(res: PartResult) -> dict | None:
