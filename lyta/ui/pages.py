@@ -6,7 +6,7 @@ from __future__ import annotations
 import webbrowser
 
 from PySide6.QtCore import Qt, QThread, Signal
-from PySide6.QtWidgets import QCheckBox, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from lyta import APP_NAME, APP_VERSION
 from lyta import tekla_install as ti
@@ -14,42 +14,51 @@ from lyta.core import updater
 from lyta.i18n import t
 from lyta.ui.dialogs import show_warn
 from lyta.ui.theme import C, app_icon
-from lyta.ui.widgets import card, hint
+from lyta.ui.widgets import SwitchRow, card, hint
 
 
 class TeklaPage(QWidget):
     """Adet raporunu ve plaka makrosunu kurulu Tekla sürümlerine kurar / kaldırır."""
+    changed = Signal()
 
     def __init__(self):
         super().__init__()
         self.versions: list[ti.TeklaVersion] = []
-        self.checks: list[QCheckBox] = []
+        self.skip: list[str] = []   # kullanıcının bilerek kapattığı sürümler; ana ekranda uyarılmaz
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.setSpacing(10)
+        lay.setSpacing(8)
 
-        c1, l1, self.t_report = card("-")
-        self.grid = QGridLayout()
-        self.grid.setColumnStretch(1, 1)
-        self.grid.setVerticalSpacing(8)
-        self.grid.setHorizontalSpacing(16)
-        l1.addLayout(self.grid)
+        def group() -> tuple[QLabel, QVBoxLayout]:
+            title = QLabel()
+            title.setObjectName("GroupTitle")
+            lay.addWidget(title)
+            box, box_lay, _ = card()
+            box_lay.setContentsMargins(0, 0, 0, 0)
+            box_lay.setSpacing(0)
+            lay.addWidget(box)
+            return title, box_lay
+
+        self.t_report, self.rows = group()
         self.lbl_none = QLabel()
+        self.lbl_none.setContentsMargins(16, 12, 16, 12)
         self.lbl_none.setWordWrap(True)
-        l1.addWidget(self.lbl_none)
-        row = QHBoxLayout()
         self.btn_all = QPushButton()
+        self.btn_all.setObjectName("Primary")
         self.btn_all.setCursor(Qt.PointingHandCursor)
-        self.btn_all.clicked.connect(self._install_all)
-        row.addWidget(self.btn_all)
-        row.addStretch(1)
-        l1.addLayout(row)
-        self.lbl_use = hint("-")
-        l1.addWidget(self.lbl_use)
-        self.chk_assoc = QCheckBox()
+        self.btn_all.setAutoDefault(False)
+        self.btn_all.clicked.connect(lambda: self.install(self.versions))
+        lay.addWidget(self.btn_all, 0, Qt.AlignLeft)
+        self.t_use, use = group()
+        self.lbl_macro, self.lbl_rpt = QLabel(), QLabel()
+        for lbl in (self.lbl_macro, self.lbl_rpt):
+            lbl.setWordWrap(True)
+            lbl.setContentsMargins(16, 10, 16, 10)
+            use.addWidget(lbl)
+        self.t_assoc, assoc = group()
+        self.chk_assoc = SwitchRow()
         self.chk_assoc.clicked.connect(self._toggle_assoc)
-        l1.addWidget(self.chk_assoc)
-        lay.addWidget(c1)
+        assoc.addWidget(self.chk_assoc)
 
     def showEvent(self, e):
         self.refresh()
@@ -58,46 +67,63 @@ class TeklaPage(QWidget):
     def retranslate(self):
         self.t_report.setText(t("tk.report"))
         self.btn_all.setText(t("tk.all"))
-        self.lbl_use.setText(t("tk.use"))
+        self.t_use.setText(t("tk.use"))
+        self.lbl_macro.setText(t("tk.use_macro"))
+        self.lbl_rpt.setText(t("tk.use_report"))
         self.lbl_none.setText(t("tk.none"))
+        self.t_assoc.setText(t("tk.files"))
         self.chk_assoc.setText(t("tk.assoc"))
         if self.isVisible():
             self.refresh()
 
-    def refresh(self):
-        while self.grid.count():
-            self.grid.takeAt(0).widget().deleteLater()
-        self.versions = ti.find_tekla_versions()
-        self.checks = []
-        colors = {"ok": C["ok"], "old": C["warn"], "none": C["muted"]}
-        for i, v in enumerate(self.versions):
-            state = v.state
-            chk = QCheckBox(f"Tekla {v.name}")
-            chk.setChecked(state != "none")
-            chk.setToolTip("\n".join(str(f) for f in v.files if f.suffix != ".bmp"))
-            chk.clicked.connect(lambda on, ver=v: self._run([ver.install if on else ver.remove], bind=on))
-            lbl = QLabel(t(f"tk.st_{state}"))
-            lbl.setStyleSheet(f"color:{colors[state]};")
-            self.grid.addWidget(chk, i, 0)
-            self.grid.addWidget(lbl, i, 1)
-            self.checks.append(chk)
-        self.lbl_none.setVisible(not self.versions)
-        self.btn_all.setEnabled(bool(self.versions))
-        self.chk_assoc.setChecked(ti.registered_command() == ti._open_command())
+    def pending(self) -> list[ti.TeklaVersion]:
+        """Bağlantısı eksik veya eski olan ve bilerek kapatılmamış sürümler."""
+        return [v for v in self.versions if v.name not in self.skip and v.state != "ok"]
 
-    def _run(self, actions, bind: bool = False):
+    def refresh(self):
+        while self.rows.count():
+            w = self.rows.takeAt(0).widget()
+            if w is not self.lbl_none:
+                w.hide()
+                w.deleteLater()
+        self.versions = ti.find_tekla_versions()
+        colors = {"ok": C["ok"], "old": C["warn"], "none": C["muted"]}
+        states = []
+        for v in self.versions:
+            state = v.state
+            states.append(state)
+            row = SwitchRow(f"Tekla Structures {v.name}")
+            row.set_description(t(f"tk.st_{state}"), colors[state])
+            row.setChecked(state != "none")
+            row.setToolTip("\n".join(str(f) for f in v.files if f.suffix != ".bmp"))
+            row.clicked.connect(lambda on, ver=v: self.install([ver]) if on else self._remove(ver))
+            self.rows.addWidget(row)
+        self.rows.addWidget(self.lbl_none)
+        self.lbl_none.setVisible(not self.versions)
+        self.btn_all.setVisible(any(st != "ok" for st in states))
+        self.chk_assoc.setChecked(ti.registered_command() == ti._open_command())
+        self.changed.emit()
+
+    def _run(self, actions) -> bool:
         errors = []
-        for act in actions + ([ti.register_file_association] if bind else []):
+        for act in actions:
             try:
                 act()
             except OSError as ex:
                 errors.append(str(ex))
         self.refresh()
         if errors:
-            show_warn(self, t("tk.report"), t("tk.error") + "\n\n" + "\n".join(errors))
+            show_warn(self.window(), t("tk.report"), t("tk.error") + "\n\n" + "\n".join(errors))
+        return not errors
 
-    def _install_all(self):
-        self._run([v.install for v in self.versions], bind=True)
+    def install(self, versions: list[ti.TeklaVersion]) -> bool:
+        names = {v.name for v in versions}
+        self.skip = [n for n in self.skip if n not in names]
+        return self._run([v.install for v in versions] + [ti.register_file_association])
+
+    def _remove(self, version: ti.TeklaVersion):
+        self.skip = [*self.skip, version.name]
+        self._run([version.remove])
 
     def _toggle_assoc(self, on: bool):
         self._run([ti.register_file_association if on else ti.unregister_file_association])
@@ -118,16 +144,16 @@ class AboutPage(QWidget):
 
     def __init__(self):
         super().__init__()
-        self.setObjectName("Page")
         self._worker: _UpdateWorker | None = None
         self._result: tuple[str, str] | None = None
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(16, 16, 16, 16)
-        lay.setSpacing(10)
+        lay.setContentsMargins(0, 4, 0, 0)
 
         c1, l1, _ = card()
+        l1.setContentsMargins(16, 16, 16, 16)
+        l1.setSpacing(12)
         row = QHBoxLayout()
-        row.setSpacing(12)
+        row.setSpacing(14)
         ico = QLabel()
         ico.setPixmap(app_icon().pixmap(48, 48))
         row.addWidget(ico, 0, Qt.AlignTop)
@@ -163,7 +189,6 @@ class AboutPage(QWidget):
         row.addStretch(1)
         l1.addLayout(row)
         lay.addWidget(c1)
-        lay.addStretch(1)
 
     def retranslate(self):
         self.lbl_desc.setText(t("ab.desc"))

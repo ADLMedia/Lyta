@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import re
 
-from PySide6.QtCore import Qt, QPointF, QRectF
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QEvent, QObject, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
+    QCheckBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -385,6 +386,192 @@ def hint(text: str) -> QLabel:
 # Windows ile gelen "Segoe MDL2 Assets" simgeleri
 ICON_REFRESH = "\ue72c"
 ICON_FOLDER = "\ued25"
+ICON_WARN = "\ue7ba"
+
+
+def glyph_icon(glyph: str, color: str, selected: str) -> QIcon:
+    """Simge yazı tipinden, seçiliyken renk değiştiren liste simgesi."""
+    icon = QIcon()
+    font = QFont("Segoe MDL2 Assets")
+    font.setPixelSize(32)
+    for col, mode in ((color, QIcon.Normal), (selected, QIcon.Selected)):
+        pm = QPixmap(36, 36)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.TextAntialiasing)
+        p.setFont(font)
+        p.setPen(QColor(col))
+        p.drawText(pm.rect(), Qt.AlignCenter, glyph)
+        p.end()
+        icon.addPixmap(pm, mode)
+    return icon
+
+
+ROW_PAD = 16
+
+
+def _paint_separator(w: QWidget) -> None:
+    """Aynı kartta üstünde görünen başka satır varsa araya ince çizgi koyar."""
+    lay = w.parentWidget().layout() if w.parentWidget() else None
+    if lay is None:
+        return
+    for i in range(lay.count()):
+        other = lay.itemAt(i).widget()
+        if other is w:
+            return
+        if other is not None and not other.isHidden():
+            break
+    p = QPainter(w)
+    p.setPen(QColor("#edf0f4"))
+    p.drawLine(ROW_PAD, 0, w.width() - ROW_PAD, 0)
+
+
+class SwitchRow(QCheckBox):
+    """Ayar satırı: solda ad ve isteğe bağlı kısa açıklama, sağda açma/kapama anahtarı."""
+
+    def __init__(self, text: str = ""):
+        super().__init__(text)
+        self._desc = ""
+        self._desc_color = C["muted"]
+        self.setCursor(Qt.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def set_description(self, text: str, color: str | None = None):
+        self._desc, self._desc_color = text, color or C["muted"]
+        self._fit_height()
+        self.update()
+
+    def _desc_font(self) -> QFont:
+        f = QFont(self.font())
+        f.setPointSizeF(8.5)
+        return f
+
+    def _text_width(self) -> int:
+        return max(80, self.width() - 2 * ROW_PAD - 56)
+
+    def _measure(self, font: QFont, text: str) -> int:
+        return QFontMetrics(font).boundingRect(QRect(0, 0, self._text_width(), 1000), Qt.TextWordWrap, text).height()
+
+    def _fit_height(self):
+        h = self._measure(self.font(), self.text() or " ") + 24
+        if self._desc:
+            h += self._measure(self._desc_font(), self._desc) + 2
+        self.setFixedHeight(max(44, h))
+
+    def sizeHint(self) -> QSize:
+        return QSize(300, self.height())
+
+    def setText(self, text: str):
+        super().setText(text)
+        self._fit_height()
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if e.size().width() != e.oldSize().width():
+            self._fit_height()
+
+    def hitButton(self, pos) -> bool:
+        return self.rect().contains(pos)
+
+    def paintEvent(self, _):
+        _paint_separator(self)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on, live = self.isChecked(), self.isEnabled()
+        w = self._text_width()
+        th = self._measure(self.font(), self.text() or " ")
+        dh = self._measure(self._desc_font(), self._desc) + 2 if self._desc else 0
+        y = (self.height() - th - dh) // 2
+        p.setFont(self.font())
+        p.setPen(QColor(C["text"] if live else "#a0a7b4"))
+        p.drawText(QRect(ROW_PAD, y, w, th), Qt.TextWordWrap, self.text())
+        if dh:
+            p.setFont(self._desc_font())
+            p.setPen(QColor(self._desc_color if live else "#a0a7b4"))
+            p.drawText(QRect(ROW_PAD, y + th + 2, w, dh), Qt.TextWordWrap, self._desc)
+        track = QRectF(self.width() - ROW_PAD - 38, (self.height() - 20) / 2, 38, 20)
+        if on:
+            p.setBrush(QColor(C["accent"] if live else "#b9cdf0"))
+            p.setPen(Qt.NoPen)
+        else:
+            p.setBrush(QColor("#ffffff" if live else "#f3f4f6"))
+            p.setPen(QPen(QColor("#9aa4b2" if live else "#d6dbe3"), 1.4))
+        p.drawRoundedRect(track.adjusted(0.7, 0.7, -0.7, -0.7), 9.3, 9.3)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#ffffff" if on else ("#7b8594" if live else "#d6dbe3")))
+        p.drawEllipse(QPointF(track.right() - 10 if on else track.left() + 10, track.center().y()), 6, 6)
+        if self.hasFocus() and self.window().property("kbd"):
+            p.setBrush(Qt.NoBrush)
+            p.setPen(QPen(QColor(C["accent"]), 1))
+            p.drawRoundedRect(track.adjusted(-3, -3, 3, 3), 12, 12)
+
+
+class _NoWheel(QObject):
+    """Sayfa kaydırılırken üzerinden geçilen kutunun değeri yanlışlıkla değişmesin."""
+
+    def eventFilter(self, _obj, e):
+        if e.type() == QEvent.Wheel:
+            e.ignore()
+            return True
+        return False
+
+
+class FieldRow(QWidget):
+    """Ayar satırı: solda ad, sağda seçim kutusu, sayı, yazı alanı veya düğme."""
+    CONTROL_W = 330
+
+    def __init__(self, label: QLabel, control: QWidget, wide: bool = True):
+        super().__init__()
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(ROW_PAD, 7, ROW_PAD, 7)
+        lay.setSpacing(16)
+        lay.addWidget(label, 1)
+        if wide:
+            control.setFixedWidth(self.CONTROL_W)
+        lay.addWidget(control)
+        self._filter = _NoWheel(self)
+        control.installEventFilter(self._filter)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def paintEvent(self, _):
+        _paint_separator(self)
+
+
+class MarkSample(QWidget):
+    """Lazer yazısının sacın üzerinde nasıl duracağını gösteren örnek."""
+
+    def __init__(self):
+        super().__init__()
+        self._text = ""
+        self._height = 10.0
+        self._empty = ""
+        self.setFixedHeight(120)
+
+    def set_sample(self, text: str, height: float, empty: str):
+        self._text, self._height, self._empty = text, height, empty
+        self.update()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        plate = QRectF(self.rect()).adjusted(ROW_PAD, 8, -ROW_PAD, -14)
+        p.setBrush(QColor("#dbe6f7"))
+        p.setPen(QPen(QColor("#1e3a8a"), 1.4))
+        p.drawRect(plate)
+        p.setBrush(QColor("#ffffff"))
+        for x in (plate.left() + 26, plate.right() - 26):
+            p.drawEllipse(QPointF(x, plate.center().y()), 9, 9)
+        if not self._text:
+            p.setPen(QColor(C["manual"]))
+            p.drawText(plate.adjusted(48, 0, -48, 0), Qt.AlignCenter | Qt.TextWordWrap, self._empty)
+            return
+        # 1 mm = 2 px; uzun yazı sığacak kadar küçülür
+        h = min(self._height * 2.0, plate.height() * 0.7, (plate.width() - 100) / max(1.0, len(self._text) * 0.62))
+        x0 = plate.center().x() - (len(self._text) * 0.62 - 0.12) * h / 2
+        y0 = plate.center().y() + h / 2
+        p.setPen(QPen(QColor(C["plate"]), max(1.2, h * 0.08), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        for stroke in core.build_vector_text_strokes(self._text, 0.0, 0.0, h):
+            p.drawPolyline([QPointF(x0 + x, y0 - y) for x, y in stroke])
 
 
 def icon_button(glyph: str) -> QToolButton:

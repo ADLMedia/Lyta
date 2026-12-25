@@ -182,12 +182,13 @@ def analyze_file(path: str, s: Settings) -> PartResult:
         s.bend_mark_angle and res.bend_info and s.bend_line != "NONE"
     )
     if need_geo and res.output_lines:
-        outer_pts, _, holes_geo = extract_plate_geometry(res.output_lines)
+        outer_pts, inner_geo, holes_geo = extract_plate_geometry(res.output_lines)
         bends_geo = (res.bend_info or {}).get("bends")
         by = (res.bend_info or {}).get("y_bend")
         if mtext_si or mtext_dxf:
             mark = place_mark_text(
-                outer_pts, holes_geo, mtext_dxf or mtext_si, s.mark_height, bend_y=by, bends=bends_geo
+                outer_pts, holes_geo, mtext_dxf or mtext_si, s.mark_height, bend_y=by, bends=bends_geo,
+                inner=inner_geo,
             )
             if mark:
                 mark["text"] = mtext_si
@@ -197,9 +198,16 @@ def analyze_file(path: str, s: Settings) -> PartResult:
                 m_note = t("status.mark", lang, txt=mtext_dxf or mtext_si)
                 res.changes.append(m_note)
                 part_notes.append(m_note)
+            elif outer_pts:
+                res.warnings.append(t("status.mark_no_room", lang))
 
         if s.bend_mark_angle and res.bend_info and bends_geo and s.bend_line != "NONE":
-            ang_marks = place_bend_angle_marks(outer_pts, holes_geo, bends_geo, s.mark_height, lang)
+            ang_marks = place_bend_angle_marks(
+                outer_pts, holes_geo, bends_geo, s.mark_height, lang, inner=inner_geo,
+                boxes=[res.mark_info["rect"]] if res.mark_info else None,
+            )
+            if len(ang_marks) < len(bends_geo):
+                res.warnings.append(t("status.angle_no_room", lang, n=len(bends_geo) - len(ang_marks)))
             if ang_marks:
                 res.bend_info["angle_marks"] = ang_marks
                 for am in ang_marks:

@@ -659,5 +659,55 @@ class TestTeklaInstall(unittest.TestCase):
         self.assertEqual(MainWindow._hole_text(holes), "<b>1 × Ø14×22</b> · <b>2 × Ø18</b>")
 
 
+    def test_mark_stays_on_solid_material(self) -> None:
+        """Yazı iç boşluğa, çentiğe veya deliğe gelmemeli; yer yoksa hiç konmamalı."""
+        from lyta.core.marking import place_mark_text
+        from lyta.core.models import Hole
+        # Ortasında büyük boşluk olan çerçeve: yazı yalnız kenar bandına sığar
+        outer = [(0.0, 0.0), (300.0, 0.0), (300.0, 200.0), (0.0, 200.0)]
+        window = [(40.0, 40.0), (260.0, 40.0), (260.0, 160.0), (40.0, 160.0)]
+        x0, y0, x1, y1 = place_mark_text(outer, [], "PLK-1", 10, inner=[window])["rect"]
+        self.assertTrue(x1 <= 40 or x0 >= 260 or y1 <= 40 or y0 >= 160)
+        self.assertTrue(x0 >= 0 and y0 >= 0 and x1 <= 300 and y1 <= 200)
+        # L biçimli sac: dış ölçü kutusunun ortası parçanın dışındadır
+        ell = [(0.0, 0.0), (300.0, 0.0), (300.0, 60.0), (60.0, 60.0), (60.0, 300.0), (0.0, 300.0)]
+        x0, y0, x1, y1 = place_mark_text(ell, [], "PLK-1", 10)["rect"]
+        self.assertTrue(x1 <= 60 or y1 <= 60)
+        # Ortası delik küçük pul: okunur boyda yer yok
+        square = [(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)]
+        self.assertIsNone(place_mark_text(square, [Hole(20.0, 20.0, 26.0)], "PLK-10", 10))
+
+    def test_ui_tekla_warning(self) -> None:
+        """Eksik bağlantı uyarı simgesini açmalı, tıklama kurmalı; bilerek kapatılan sürüm uyarmamalı."""
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from unittest import mock
+        from PySide6.QtWidgets import QApplication
+        from lyta import tekla_install as ti
+        from lyta.ui import main_window as mw
+        app = QApplication.instance() or QApplication([])
+        with tempfile.TemporaryDirectory() as tmp:
+            ver = ti.TeklaVersion("2026.0", [pathlib.Path(tmp)])
+            with (
+                mock.patch.object(ti, "find_tekla_versions", return_value=[ver]),
+                mock.patch.object(ti, "register_file_association"),
+                mock.patch.object(ti, "registered_command", return_value=""),
+                mock.patch.object(ti, "_open_command", return_value="x"),
+                mock.patch.object(mw.core.Settings, "load", return_value=Settings()),
+                mock.patch.object(mw.core.Settings, "save"),
+                mock.patch.object(mw, "show_info"),
+            ):
+                w = mw.MainWindow()
+                app.processEvents()
+                w.tekla_page.refresh()
+                self.assertFalse(w.btn_tekla.isHidden())
+                w.btn_tekla.click()
+                self.assertEqual(ver.state, "ok")
+                self.assertTrue(w.btn_tekla.isHidden())
+                w.tekla_page._remove(ver)
+                self.assertEqual(ver.state, "none")
+                self.assertTrue(w.btn_tekla.isHidden())
+                self.assertEqual(w.s.tekla_skip, ["2026.0"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -65,12 +65,20 @@ QToolButton#IconBtn:hover {{ background: #eef2f8; color: {C['accent']}; }}
 QListWidget#Nav {{
     background: #ffffff; border: none; border-right: 1px solid {C['border']}; padding: 10px 8px; outline: 0;
 }}
-QListWidget#Nav::item {{ padding: 9px 12px; border-radius: 6px; color: {C['text']}; }}
+QListWidget#Nav::item {{ padding: 9px 10px; border-radius: 6px; color: {C['text']}; }}
 QListWidget#Nav::item:hover {{ background: #f0f3f8; }}
 QListWidget#Nav::item:selected {{ background: #e3ebfb; color: {C['accent']}; }}
 
 #Card {{ background: {C['panel']}; border: 1px solid {C['border']}; border-radius: 8px; }}
 #CardTitle {{ font-weight: 600; font-size: 10pt; }}
+#PageTitle {{ font-size: 16pt; font-weight: 600; }}
+#GroupTitle {{ font-weight: 600; color: {C['muted']}; padding: 6px 2px 0px 2px; }}
+#RowNote {{ color: {C['muted']}; font-size: 8.5pt; padding: 0px 16px 12px 16px; }}
+QToolButton#WarnBtn {{
+    font-family: 'Segoe MDL2 Assets'; font-size: 11pt; color: #b45309;
+    background: #fff7e6; border: 1px solid #f5d08a; border-radius: 6px; padding: 6px 7px;
+}}
+QToolButton#WarnBtn:hover {{ background: #ffedc7; }}
 #Muted {{ color: {C['muted']}; }}
 #Hint {{ color: {C['muted']}; font-size: 8.5pt; }}
 

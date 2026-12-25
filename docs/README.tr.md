@@ -17,6 +17,17 @@ Tekla Structures DSTV (`.nc1`) sac ve bükümlü plaka dosyalarını **CNC lazer
 ### A4 Abkant Büküm Föyü (PDF)
 ![A4 Abkant Büküm Föyü PDF](images/pdf-bend-sheet.png)
 
+### Lazer yazısı deliklere ve boşluklara gelmez
+![Lazer yazısının yeri, önce ve sonra](images/laser-mark.png)
+
+### Tek tıkla Tekla bağlantısı
+Tekla kurulu olup Lyta raporu ve makrosu eksik veya eskiyse üst çubukta küçük bir uyarı simgesi çıkar. Tıklayınca kurulur.
+
+![Üst çubuktaki Tekla uyarı simgesi](images/tekla-warning.png)
+
+### Ayarlar
+![Ayarlar](images/settings.png)
+
 ## Özellikler
 
 - **Çoklu Dil ve Teknik Resim Standartları (`TR` / `EN` / `DE`):**
