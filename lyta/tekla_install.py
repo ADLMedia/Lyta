@@ -45,12 +45,12 @@ def build_template() -> str:
     """Modeldeki her parça için bir satır (P|poz|profil|END) yazan Tekla şablonu."""
     body = (
         "template _tmp_lyta\n{\n"
-        '    name = "Lyta_Adet";\n    type = TEXTUAL;\n    version = 5.2;\n    width = 120;\n'
+        '    name = "Lyta_Adet";\n    type = TEXTUAL;\n    version = 3.21;\n    width = 120;\n'
         "    maxheight = 10000000;\n    columns = (1, 1);\n    gap = 0;\n    fillpolicy = EVEN;\n"
         "    filldirection = HORIZONTAL;\n    fillstartfrom = TOPLEFT;\n    margins = (0, 0, 0, 0);\n"
         "    gridxspacing = 1;\n    gridyspacing = 1;\n"
         '    created = "24.12.2026 10:00";\n    modified = "24.12.2026 10:00";\n'
-        '    notes = "Lyta quantity template";\n    usepagebreaks = FALSE;\n    outputencoding = 0;\n\n'
+        '    notes = "Lyta quantity template";\n\n'
         '    header _hdr_main\n    {\n        name = "Header";\n        height = 1;\n\n'
         + _text("h_tag", 0, "LYTA|1|END")
         + '    };\n\n    row _row_part\n    {\n        name = "PART_DATA";\n        height = 1;\n'
@@ -66,13 +66,10 @@ def build_template() -> str:
     return body.replace("\n", "\r\n")
 
 
-def template_bytes(legacy: bool = False) -> bytes:
-    """Şablon dosyasının içeriği; legacy: Tekla 2022 öncesinin (19.0 dahil) şablon biçimi."""
-    txt = build_template()
-    if legacy:
-        txt = txt.replace("version = 5.2;", "version = 3.21;")
-        txt = re.sub(r"    (?:usepagebreaks|outputencoding) = \w+;\r\n", "", txt)
-    return txt.encode("ascii")
+def template_bytes() -> bytes:
+    """Şablon dosyasının içeriği. Eski biçim (3.21) 19.0'dan 2026'ya kadar her sürümde açılır;
+    `outputencoding` satırı eklenirse Tekla 2025 şablonu hiç yükleyemez."""
+    return build_template().encode("ascii")
 
 
 def _macro_files() -> dict[str, bytes]:
@@ -91,8 +88,7 @@ class TeklaVersion:
 
     @property
     def files(self) -> dict[Path, bytes]:
-        legacy = int(re.match(r"\d+", self.name).group()) < 2022
-        out = {f / TEMPLATE_NAME: template_bytes(legacy) for f in self.folders}
+        out = {f / TEMPLATE_NAME: template_bytes() for f in self.folders}
         if self.macro_dir:
             out.update({self.macro_dir / n: data for n, data in _macro_files().items()})
         return out

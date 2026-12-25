@@ -2,6 +2,13 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.4.1] - 2026-12-25
+
+### Düzeltmeler
+- **Tekla 2025:** `-- Lyta_Adet.lyta` raporu açılmıyor, `Lyta_Plaka` makrosu da "Numaralama denetlenemedi" uyarısıyla duruyordu. Rapor şablonu artık her Tekla sürümünde aynı ve ortak biçimdedir. Düzeltmeyi almak için `Ayarlar › Tekla › Hepsine kur` düğmesine bir kez basın.
+- Makro rapora bağımlı değildir; rapor çalışmazsa numaralamayı modelden kendisi denetler (büyük modelde daha yavaştır).
+- Bütün dosyalar oluştuğu halde çıkabilen "Tekla şu NC ayarında hata bildirdi" uyarısı kaldırıldı.
+
 ## [1.4.0] - 2026-12-25
 
 ### Yeni
