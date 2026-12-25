@@ -635,6 +635,18 @@ class TestTeklaInstall(unittest.TestCase):
         self.assertFalse(is_newer("1.2.3", "1.2.3"))
         self.assertFalse(is_newer("", "1.2.3"))
 
+    def test_ui_natural_order_and_hole_text(self) -> None:
+        """Pozlar doğal sırayla dizilmeli; delikler çap ve sayıya göre özetlenmeli."""
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from lyta.core.models import Hole
+        from lyta.ui.main_window import MainWindow
+        from lyta.ui.widgets import natural_key
+        self.assertEqual(
+            sorted(["PL/278", "PL/28", "K10", "PL/29"], key=natural_key), ["K10", "PL/28", "PL/29", "PL/278"]
+        )
+        holes = [Hole(0, 0, 18), Hole(5, 0, 18), Hole(0, 9, 14, ey=8)]
+        self.assertEqual(MainWindow._hole_text(holes), "<b>1 × Ø14×22</b> · <b>2 × Ø18</b>")
+
 
 if __name__ == "__main__":
     unittest.main()

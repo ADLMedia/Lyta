@@ -75,7 +75,8 @@ QListWidget#Nav::item:selected {{ background: #e3ebfb; color: {C['accent']}; }}
 #Hint {{ color: {C['muted']}; font-size: 8.5pt; }}
 
 QPushButton {{
-    background: #ffffff; border: 1px solid {C['border']}; border-radius: 6px; padding: 6px 14px;
+    background: #ffffff; border: 1px solid {C['border']}; border-radius: 6px; padding: 5px 14px;
+    min-height: 20px;
 }}
 QPushButton:hover {{ background: #f0f3f8; }}
 QPushButton:disabled {{ color: #a0a7b4; }}
@@ -86,16 +87,18 @@ QPushButton:disabled {{ color: #a0a7b4; }}
 #Primary:hover {{ background: {C['accent_h']}; }}
 #Primary:disabled {{ background: #9fb8e6; color: #eef3fb; }}
 QPushButton#SegBtn {{
-    background: #ffffff; border: 1px solid {C['border']}; border-radius: 6px;
-    padding: 5px 12px; color: {C['text']}; font-weight: 500;
+    background: #ffffff; border: 1px solid {C['border']}; border-radius: 0px;
+    padding: 5px 14px; margin-left: -1px; color: {C['text']};
 }}
-QPushButton#SegBtn:hover {{ background: #eef3fb; border-color: #b7ccf2; }}
+QPushButton#SegBtn[seg="first"] {{ border-top-left-radius: 6px; border-bottom-left-radius: 6px; margin-left: 0px; }}
+QPushButton#SegBtn[seg="last"] {{ border-top-right-radius: 6px; border-bottom-right-radius: 6px; }}
+QPushButton#SegBtn:hover {{ background: #eef3fb; }}
 QPushButton#SegBtn:checked {{
     background: {C['accent']}; border-color: {C['accent']}; color: #ffffff; font-weight: 600;
 }}
 QPushButton#SecBtn {{
     background: #ffffff; border: 1px solid {C['border']}; border-radius: 5px;
-    padding: 2px 9px; font-size: 8.5pt; color: {C['muted']};
+    padding: 2px 9px; font-size: 8.5pt; min-height: 0px; color: {C['muted']};
 }}
 QPushButton#SecBtn:hover {{ background: #eef3fb; color: {C['text']}; }}
 QPushButton#SecBtn:checked {{
@@ -104,6 +107,7 @@ QPushButton#SecBtn:checked {{
 
 QLineEdit, QComboBox, QDoubleSpinBox, QSpinBox {{
     background: #ffffff; border: 1px solid {C['border']}; border-radius: 6px; padding: 5px 8px;
+    min-height: 20px; max-height: 20px;
 }}
 QComboBox {{ padding: 5px 26px 5px 8px; }}
 QLineEdit:focus, QComboBox:focus, QDoubleSpinBox:focus, QSpinBox:focus {{ border-color: {C['accent']}; }}
@@ -122,7 +126,7 @@ QTableWidget {{
 }}
 QHeaderView::section {{
     background: #f7f9fc; border: none; border-bottom: 1px solid {C['border']};
-    padding: 7px 8px; font-weight: 600; color: {C['muted']};
+    padding: 7px 3px; font-weight: 600; color: {C['muted']};
 }}
 QGroupBox {{ border: none; }}
 QProgressBar {{
@@ -169,9 +173,13 @@ QComboBox QAbstractItemView {{
     selection-background-color: #e3ebfb; selection-color: {C['text']}; outline: 0;
 }}
 QToolTip {{ background: {C['header']}; color: #ffffff; border: none; padding: 5px 8px; border-radius: 4px; }}
-#DialogHeader {{ background: {C['header']}; }}
-#DialogHeader QLabel {{ color: #ffffff; }}
-#DialogFooter {{ background: #ffffff; border-top: 1px solid {C['border']}; }}
+#DialogBody {{ background: #ffffff; }}
+#TableInfo {{ color: {C['muted']}; padding: 8px 12px; border-top: 1px solid {C['border']}; }}
+QPushButton#FileLink {{
+    background: #f7f9fc; border: 1px solid {C['border']}; border-radius: 6px; padding: 6px 12px; text-align: left;
+}}
+QPushButton#FileLink:hover {{ background: #eef3fb; border-color: #b7ccf2; color: {C['accent']}; }}
+#DialogFooter {{ background: {C['bg']}; border-top: 1px solid {C['border']}; }}
 """
 
 

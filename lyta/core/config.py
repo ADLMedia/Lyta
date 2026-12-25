@@ -98,6 +98,8 @@ class Settings:
     output_dir: str = ""               # boşsa: <kaynak>\Lyta_DXF / Lyta_NC1 / Lyta_Cikti
     backup: bool = True
     last_source_dir: str = ""
+    window_geometry: str = ""          # pencere konumu ve boyutu (base64)
+    split_sizes: list[int] = field(default_factory=list)
     overrides: dict[str, dict] = field(default_factory=dict)
 
     @classmethod

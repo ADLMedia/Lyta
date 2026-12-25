@@ -3,7 +3,7 @@ Lyta UI — Parça 2B önizleme alanı, özet kartları ve tablo bileşenleri.
 """
 from __future__ import annotations
 
-import math
+import re
 
 from PySide6.QtCore import Qt, QPointF, QRectF
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
@@ -36,6 +36,10 @@ class PartPreview(QWidget):
         self.message = t("pv.empty", self.lang)
         self.setMinimumHeight(210)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        self._path = ""
+        self._zoom = 1.0
+        self._pan = QPointF()
+        self._drag: QPointF | None = None
 
     def set_part(
         self,
@@ -47,6 +51,10 @@ class PartPreview(QWidget):
         if lang is not None:
             self.lang = lang
         self.vector_preview = vector_preview
+        path = res.path if res else ""
+        if path != self._path:
+            self._path = path
+            self._fit()
         self.geo = preview_geometry(res) if res else None
         self.sec = core.compute_bend_section_data(res, dim_mode=dim_mode) if (res and res.kind == core.KIND_BENT) else None
         if res is None:
@@ -54,6 +62,48 @@ class PartPreview(QWidget):
         elif self.geo is None:
             self.message = res.note or t("pv.empty", self.lang)
         self.update()
+
+    # Tekerlek: yakınlaştır, sürükle: kaydır, çift tık: sığdır
+    def _flat_w(self) -> int:
+        return int(self.width() * 0.64) if self.sec is not None and self.width() >= 360 else self.width()
+
+    def _fit(self):
+        self._zoom, self._pan, self._drag = 1.0, QPointF(), None
+        self.unsetCursor()
+        self.update()
+
+    def wheelEvent(self, e):
+        pos = e.position()
+        if not self.geo or not e.angleDelta().y() or pos.x() > self._flat_w():
+            return
+        zoom = max(1.0, min(40.0, self._zoom * 1.25 ** (e.angleDelta().y() / 120.0)))
+        if zoom <= 1.0:
+            self._fit()
+            return
+        rel = pos - QPointF(self._flat_w() / 2.0, self.height() / 2.0)
+        self._pan = rel - (rel - self._pan) * (zoom / self._zoom)
+        self._zoom = zoom
+        self.setCursor(Qt.OpenHandCursor)
+        self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton and self._zoom > 1.0:
+            self._drag = e.position()
+            self.setCursor(Qt.ClosedHandCursor)
+
+    def mouseMoveEvent(self, e):
+        if self._drag is not None:
+            self._pan += e.position() - self._drag
+            self._drag = e.position()
+            self.update()
+
+    def mouseReleaseEvent(self, _):
+        if self._drag is not None:
+            self._drag = None
+            self.setCursor(Qt.OpenHandCursor)
+
+    def mouseDoubleClickEvent(self, _):
+        self._fit()
 
     def paintEvent(self, _):
         p = QPainter(self)
@@ -66,7 +116,7 @@ class PartPreview(QWidget):
             return
 
         split_mode = (self.sec is not None) and (self.width() >= 360)
-        flat_w = int(self.width() * 0.64) if split_mode else self.width()
+        flat_w = self._flat_w()
         flat_h = self.height()
 
         if split_mode:
@@ -100,6 +150,11 @@ class PartPreview(QWidget):
         sc = min((flat_w - pad_l - pad_r) / vw, (flat_h - pad_t - pad_b) / vh)
         ox = pad_l + (flat_w - pad_l - pad_r - vw * sc) / 2
         oy = pad_t + (flat_h - pad_t - pad_b + vh * sc) / 2
+        if self._zoom > 1.0:
+            cx, cy = flat_w / 2.0, flat_h / 2.0
+            ox = cx + (ox - cx) * self._zoom + self._pan.x()
+            oy = cy + (oy - cy) * self._zoom + self._pan.y()
+            sc *= self._zoom
 
         def m(x, y):
             if rot90:
@@ -292,6 +347,10 @@ class PartPreview(QWidget):
         p.rotate(-90)
         p.drawText(QRectF(-60, -16, 120, 14), Qt.AlignCenter, core.fmt_mm(vh))
         p.restore()
+        if self._zoom > 1.0:
+            p.setPen(QColor(C["muted"]))
+            p.drawText(QRectF(8, 5, flat_w - 16, 16), Qt.AlignRight | Qt.AlignVCenter,
+                       f"{self._zoom:.1f}×  ·  {t('pv.fit', self.lang)}")
         p.restore()
 
 
@@ -401,6 +460,76 @@ class NumItem(QTableWidgetItem):
         except (TypeError, ValueError):
             return super().__lt__(other)
 
+
+def natural_key(text: str) -> list[tuple[int, int, str]]:
+    """PL/28 < PL/29 < PL/278 sıralaması için anahtar."""
+    return [(0, int(s), "") if s.isdecimal() else (1, 0, s.lower()) for s in re.split(r"(\d+)", text) if s]
+
+
+class PieceItem(QTableWidgetItem):
+    """Poz numarasını doğal sırayla sıralayan hücre."""
+    def __lt__(self, other):
+        return natural_key(self.text()) < natural_key(other.text())
+
+
+THUMB_ROLE = Qt.UserRole + 2   # (geometri, renk)
+BADGE_ROLE = Qt.UserRole + 3   # (simge, renk) veya None
+
+
+class ThumbDelegate(QStyledItemDelegate):
+    """İlk sütunda parçanın küçük şekli; varsa köşesinde durum işareti."""
+
+    def paint(self, p, option, index):
+        super().paint(p, option, index)
+        geo, color = index.data(THUMB_ROLE) or (None, C["skip"])
+        col = QColor(color)
+        box = QRectF(option.rect).adjusted(8, 5, -8, -5)
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        if geo:
+            xs, ys = [q[0] for q in geo["outer"]], [q[1] for q in geo["outer"]]
+            x0, y0 = min(xs), min(ys)
+            w, h = max(max(xs) - x0, 1e-3), max(max(ys) - y0, 1e-3)
+            sc = min(box.width() / w, box.height() / h)
+            ox, oy = box.center().x() - w * sc / 2, box.center().y() + h * sc / 2
+
+            def m(x, y):
+                return QPointF(ox + (x - x0) * sc, oy - (y - y0) * sc)
+
+            path = QPainterPath()
+            path.setFillRule(Qt.OddEvenFill)
+            for ring in (geo["outer"], *geo["inner"]):
+                path.moveTo(m(*ring[0]))
+                for q in ring[1:]:
+                    path.lineTo(m(*q))
+                path.closeSubpath()
+            for hole in geo["holes"]:
+                r = max(0.8, hole.d / 2 * sc)
+                path.addEllipse(m(hole.x + hole.ex / 2, hole.y + hole.ey / 2),
+                                r + abs(hole.ex) / 2 * sc, r + abs(hole.ey) / 2 * sc)
+            fill = QColor(col)
+            fill.setAlpha(45)
+            p.setBrush(fill)
+            p.setPen(QPen(col, 1.1))
+            p.drawPath(path)
+            p.setPen(QPen(QColor(C["error"]), 1.1))
+            for b in geo.get("bends") or []:
+                p.drawLine(m(b.x1, b.y1), m(b.x2, b.y2))
+        else:
+            p.setBrush(col)
+            p.setPen(Qt.NoPen)
+            p.drawEllipse(box.center(), 3, 3)
+        badge = index.data(BADGE_ROLE)
+        if badge:
+            c = QPointF(box.right() + 1, box.bottom() - 4)
+            p.setBrush(QColor(badge[1]))
+            p.setPen(QPen(QColor("#ffffff"), 1.4))
+            p.drawEllipse(c, 7, 7)
+            p.setFont(QFont("Segoe UI Symbol", 6, QFont.Bold))
+            p.drawText(QRectF(c.x() - 7, c.y() - 7, 14, 14), Qt.AlignCenter, badge[0])
+        p.restore()
+
+
 COLS = ["", "Parça", "Tür", "Kalınlık", "Ebat", "Malzeme", "Adet", "Not"]
 QTY_COL = 6
 NOTE_COL = 7
@@ -415,7 +544,7 @@ class QtyDelegate(QStyledItemDelegate):
         sp.setAlignment(Qt.AlignCenter)
         sp.setFrame(False)
         sp.setStyleSheet(
-            f"QSpinBox {{ background:#ffffff; border:2px solid {C['accent']}; border-radius:4px; padding:1px 4px; font-weight:600; }}"
+            f"QSpinBox {{ background:#ffffff; border:2px solid {C['accent']}; border-radius:4px; padding:1px 4px; font-weight:600; min-height:0; max-height:60px; }}"
         )
         return sp
 
