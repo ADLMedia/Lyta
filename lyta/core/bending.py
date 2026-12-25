@@ -167,10 +167,9 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
 
             leg = a if face == "v" else b
             xf = xflag.lower()
-            if xf in ("u", "o"):
-                from_heel = (xf == heel_flags[face])
-            else:
-                from_heel = True
+            # Tekla u yüzünün konturunu 'o' ile başlatsa da delik Y'sini iki yüzde de
+            # 'u' bayrağıyla topuktan (büküm köşesinden) verir; kontur bayrağı ölçüt değildir.
+            from_heel = xf != "o"
 
             c_heel = (y + ey / 2.0) if from_heel else (leg - y - ey / 2.0)
             c_cur = (leg - c_heel) if ov.flip else c_heel

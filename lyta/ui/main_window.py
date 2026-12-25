@@ -8,10 +8,12 @@ import os
 import subprocess
 import sys
 import traceback
+from dataclasses import replace
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QItemSelectionModel, QTimer
 from PySide6.QtGui import QAction, QColor, QFont
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -49,8 +51,11 @@ from PySide6.QtWidgets import (
 from lyta import APP_NAME, APP_SHORT, APP_VERSION, core
 from lyta.engine import LytaEngine
 from lyta.engine.pipeline import default_output_folder
+from lyta.tekla_install import refresh_file_association
 from lyta.i18n import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, set_language, t
+from lyta.core.qty_report import norm_mark, profile_matches, read_qty_report
 from lyta.ui.dialogs import ConvertSummaryDialog, ask_confirm, show_info, show_warn
+from lyta.ui.pages import AboutPage, TeklaPage
 from lyta.ui.theme import C, KIND_COLORS, app_icon, apply_light_palette, build_qss
 from lyta.ui.widgets import COLS, QTY_COL, NumItem, PartPreview, QtyDelegate, StatChip, card, hint
 
@@ -153,7 +158,10 @@ class MainWindow(QMainWindow):
         self.btn_src_refresh.clicked.connect(self.analyze)
         self.btn_src_open = QPushButton(t("header.open_folder"))
         self.btn_src_open.clicked.connect(lambda: self._open_dir(self.src_edit.text().strip()))
-        for b in (self.btn_src_browse, self.btn_src_refresh, self.btn_src_open):
+        self.btn_qty = QPushButton(t("qty.btn"))
+        self.btn_qty.setToolTip(t("qty.tip"))
+        self.btn_qty.clicked.connect(lambda: self.load_qty_report())
+        for b in (self.btn_src_browse, self.btn_src_refresh, self.btn_src_open, self.btn_qty):
             b.setCursor(Qt.PointingHandCursor)
             lay.addWidget(b)
 
@@ -250,6 +258,8 @@ class MainWindow(QMainWindow):
         self.tabs.addTab(self._build_part_tab(), "Parça")
         self.tabs.addTab(self._build_settings_tab(), "Genel ayarlar")
         self.tabs.addTab(self._build_log_tab(), "İşlem kaydı")
+        self.about_page = AboutPage()
+        self.tabs.addTab(self.about_page, t("tab.about"))
         lay.addWidget(self.tabs)
         return f
 
@@ -478,6 +488,9 @@ class MainWindow(QMainWindow):
         l1.addLayout(form)
         self.chk_fl = QCheckBox(t("set.chk_fl"))
         l1.addWidget(self.chk_fl)
+        self.chk_l = QCheckBox(t("set.chk_l"))
+        self.chk_l.setToolTip(t("set.chk_l_tip"))
+        l1.addWidget(self.chk_l)
         self.lbl_mat_hint = hint(t("set.mat_hint"))
         l1.addWidget(self.lbl_mat_hint)
 
@@ -694,6 +707,11 @@ class MainWindow(QMainWindow):
         self.sub_tabs.addTab(pg_bend, t("set.sub_bend"))
         self.sub_tabs.addTab(pg_dxf, t("set.sub_output"))
         self.sub_tabs.addTab(pg_mark, t("set.sub_mark"))
+        pg_tekla, l_tekla = _make_scroll_page()
+        self.tekla_page = TeklaPage()
+        l_tekla.addWidget(self.tekla_page)
+        l_tekla.addStretch(1)
+        self.sub_tabs.addTab(pg_tekla, "Tekla")
         wlay.addWidget(self.sub_tabs)
 
         self.cb_lang_set.currentIndexChanged.connect(self._on_settings_lang_changed)
@@ -707,7 +725,7 @@ class MainWindow(QMainWindow):
             wdg.setMinimumContentsLength(12)
             wdg.currentIndexChanged.connect(self._on_setting_changed)
         for wdg in (
-            self.chk_fl, self.chk_rfile, self.chk_backup,
+            self.chk_fl, self.chk_l, self.chk_rfile, self.chk_backup,
             self.chk_bend_mark_angle, self.chk_bend_pdf, self.chk_mark, self.chk_mark_piece, self.chk_mark_proj,
             self.chk_dxf_name_mat, self.chk_dxf_group_thk, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_dxf_display,
         ):
@@ -848,6 +866,8 @@ class MainWindow(QMainWindow):
         self.btn_src_browse.setText(t("header.browse", lang))
         self.btn_src_refresh.setText(t("header.refresh", lang))
         self.btn_src_open.setText(t("header.open_folder", lang))
+        self.btn_qty.setText(t("qty.btn", lang))
+        self.btn_qty.setToolTip(t("qty.tip", lang))
         self.cb_lang_hdr.setToolTip(t("header.lang_tooltip", lang))
         self.lbl_std_badge.setText(f"{std.short_label} · {std.paper_size}")
         self.lbl_std_badge.setToolTip(t("header.std_tooltip", lang))
@@ -880,6 +900,9 @@ class MainWindow(QMainWindow):
         self.tabs.setTabText(0, t("tab.part", lang))
         self.tabs.setTabText(1, t("tab.settings", lang))
         self.tabs.setTabText(2, t("tab.log", lang))
+        self.tabs.setTabText(3, t("tab.about", lang))
+        self.tekla_page.retranslate()
+        self.about_page.retranslate()
         self.sub_tabs.setTabText(0, t("set.sub_general", lang))
         self.sub_tabs.setTabText(1, t("set.sub_bend", lang))
         self.sub_tabs.setTabText(2, t("set.sub_output", lang))
@@ -942,6 +965,8 @@ class MainWindow(QMainWindow):
             ("AL", "set.mat_al"), ("NONE", "set.mat_none"),
         ))
         self.chk_fl.setText(t("set.chk_fl", lang))
+        self.chk_l.setText(t("set.chk_l", lang))
+        self.chk_l.setToolTip(t("set.chk_l_tip", lang))
         self.lbl_mat_hint.setText(t("set.mat_hint", lang))
         self.btn_reset_settings.setText(t("set.btn_reset", lang))
         self.btn_clear_ov.setText(t("set.btn_clear_ov", lang))
@@ -1039,6 +1064,7 @@ class MainWindow(QMainWindow):
         set_combo(self.cb_bendline, s.bend_line)
         set_combo(self.cb_sec_dim, s.section_dim_mode)
         self.chk_fl.setChecked(s.convert_fl)
+        self.chk_l.setChecked(s.convert_l)
         self.chk_rfile.setChecked(s.radius_from_file)
         self.chk_backup.setChecked(s.backup)
         self.sp_radius.setValue(s.inner_radius)
@@ -1099,6 +1125,7 @@ class MainWindow(QMainWindow):
         s.bend_line = self.cb_bendline.currentData()
         s.section_dim_mode = self.cb_sec_dim.currentData()
         s.convert_fl = self.chk_fl.isChecked()
+        s.convert_l = self.chk_l.isChecked()
         s.radius_from_file = self.chk_rfile.isChecked()
         s.backup = self.chk_backup.isChecked()
         s.inner_radius = self.sp_radius.value()
@@ -1339,6 +1366,75 @@ class MainWindow(QMainWindow):
         if d:
             self.out_edit.setText(os.path.normpath(d))
             self._on_setting_changed()
+
+    def load_qty_report(self, path: str = ""):
+        """Tekla rapor çıktısındaki adetleri yüklü parçalara uygular."""
+        lang = self.s.language
+        title = t("qty.title", lang)
+        if not self.results:
+            show_info(self, title, t("qty.no_parts", lang))
+            return
+        if not path:
+            src = self.src_edit.text().strip()
+            reports = os.path.join(os.path.dirname(os.path.normpath(src)), "Reports")
+            path, _ = QFileDialog.getOpenFileName(
+                self, t("qty.pick", lang), reports if os.path.isdir(reports) else src,
+                f"{t('qty.filter', lang)} (*.lyta *.xsr *.txt);;* (*)",
+            )
+            if not path:
+                return
+        # Poz numaraları projeler arasında tekrar eder: başka modelin listesi sessizce uygulanmasın
+        rep_dir = os.path.dirname(os.path.abspath(path))
+        if os.path.basename(rep_dir).lower() == "reports":
+            model = os.path.normcase(os.path.dirname(rep_dir)) + os.sep
+            src = self.src_edit.text().strip()
+            if not os.path.normcase(os.path.abspath(src) + os.sep).startswith(model) and not ask_confirm(
+                self, title, t("qty.other_model", lang, path=path, src=src)
+            ):
+                return
+        try:
+            rep = read_qty_report(path, {norm_mark(r.piece) for r in self.results if r.piece})
+        except OSError as ex:
+            show_warn(self, title, str(ex))
+            return
+        if rep.error == "assembly" or not rep.quantities:
+            show_warn(self, title, t("qty.assembly" if rep.error == "assembly" else "qty.none", lang))
+            return
+        changed = same = 0
+        missing: list[str] = []
+        mismatch: list[str] = []
+        for r in self.results:
+            mark = norm_mark(r.piece)
+            if mark not in rep.quantities:
+                missing.append(r.piece or r.filename)
+                continue
+            new_qty = rep.quantities[mark]
+            if not all(profile_matches(row, r.profile) for row in rep.rows[mark]):
+                mismatch.append(r.piece)
+            if new_qty == core.parse_qty_int(r.qty, default=1):
+                same += 1
+                continue
+            self.log(f"  {r.piece}: {r.qty} → {new_qty}")
+            orig_qty = core.parse_qty_int(r.qty_orig, default=1)
+            ov = replace(r.override, qty=None if new_qty == orig_qty and new_qty > 0 else new_qty)
+            self.s.set_override(r.path, ov)
+            changed += 1
+        self.s.save()
+        self.analyze(keep_selection=True)
+        msg = t("qty.done", lang, n=changed, same=same)
+        self.log(f"{title}: {os.path.basename(path)}  ·  {msg}")
+        for key, names in (("qty.missing", missing), ("qty.profile", mismatch), ("qty.stale", sorted(rep.stale))):
+            if names:
+                msg += f"\n\n{t(key, lang)}:\n{', '.join(names)}"
+        (show_warn if mismatch or rep.stale else show_info)(self, title, msg)
+
+    def open_external(self, path: str):
+        """Tekla'nın açtığı .lyta dosyasını bu pencerede uygular."""
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        self.raise_()
+        self.activateWindow()
+        if path:
+            self.load_qty_report(path)
 
     def _open_dir(self, path: str):
         if path and os.path.isdir(path):
@@ -2056,7 +2152,7 @@ class MainWindow(QMainWindow):
             for url in e.mimeData().urls():
                 if url.isLocalFile():
                     p = url.toLocalFile()
-                    if os.path.isdir(p) or p.lower().endswith(".nc1"):
+                    if os.path.isdir(p) or p.lower().endswith((".nc1", ".xsr", ".lyta")):
                         e.acceptProposedAction()
                         return
         e.ignore()
@@ -2069,6 +2165,10 @@ class MainWindow(QMainWindow):
                     self.src_edit.setText(p)
                     self.analyze()
                     e.acceptProposedAction()
+                    return
+                if os.path.isfile(p) and p.lower().endswith((".xsr", ".lyta")):
+                    e.acceptProposedAction()
+                    QTimer.singleShot(0, lambda: self.load_qty_report(p))
                     return
                 if os.path.isfile(p) and p.lower().endswith(".nc1"):
                     self.src_edit.setText(os.path.dirname(p))
@@ -2084,14 +2184,29 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e):
         self._read_settings_from_ui()
         self.s.save()
+        self.about_page.shutdown()
         super().closeEvent(e)
 
 
 def main():
+    refresh_file_association()
     if sys.platform == "win32":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ADLMedia.Lyta.App")
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication(sys.argv)
+    report = next((os.path.abspath(a) for a in sys.argv[1:] if a.lower().endswith((".lyta", ".xsr"))), "")
+    pipe = f"Lyta-{os.environ.get('USERNAME', '')}"
+    if report:
+        # Lyta zaten açıksa listeyi ona devret
+        sock = QLocalSocket()
+        sock.connectToServer(pipe)
+        if sock.waitForConnected(500):
+            if sys.platform == "win32":
+                ctypes.windll.user32.AllowSetForegroundWindow(-1)
+            sock.write(report.encode("utf-8"))
+            sock.waitForBytesWritten(2000)
+            sock.disconnectFromServer()
+            return
     app.setStyle("Fusion")
     apply_light_palette(app)
     app.setStyleSheet(build_qss())
@@ -2101,5 +2216,20 @@ def main():
     except Exception:
         QMessageBox.critical(None, APP_NAME, traceback.format_exc())
         raise
+    server = QLocalServer(app)
+
+    def _incoming():
+        conn = server.nextPendingConnection()
+        if conn is None:
+            return
+        conn.waitForDisconnected(2000)
+        path = bytes(conn.readAll()).decode("utf-8", "replace")
+        conn.deleteLater()
+        QTimer.singleShot(0, lambda: w.open_external(path))
+
+    server.newConnection.connect(_incoming)
+    server.listen(pipe)
     w.show()
+    if report:
+        QTimer.singleShot(400, lambda: w.open_external(report))
     sys.exit(app.exec())
