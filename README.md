@@ -17,6 +17,17 @@ Standalone desktop application and headless Python engine that converts Tekla St
 ### Press-Brake Bend Sheet (A4 / Letter PDF)
 ![A4 Press-Brake Bend Sheet PDF](docs/images/pdf-bend-sheet.png)
 
+### Laser Text Avoids Holes and Cut-outs
+![Laser text placement before and after](docs/images/laser-mark.png)
+
+### One-Click Tekla Connection
+If Tekla is installed but the Lyta report and macro are missing or out of date, a small warning icon appears in the header. Click it to install them.
+
+![Tekla warning icon in the header](docs/images/tekla-warning.png)
+
+### Settings
+![Settings](docs/images/settings.png)
+
 ## Key Features
 
 - **Multi-Language & Engineering Drawing Standards (`EN` / `TR` / `DE`):**
@@ -37,7 +48,7 @@ Standalone desktop application and headless Python engine that converts Tekla St
   - Customizable DXF filenames (optional `MS`/`SS`/`AL` material tag) and `part_list.csv` summary export.
 - **Press-Brake Bend Sheet PDF (`press_brake_bend_sheet.pdf`):** Compiles all bent plates into a multi-page landscape A4 / US Letter PDF booklet with flat pattern backgauge dimensions, outer/inner dimensioned 45° hatched `SECTION A-A`, and bend schedule table.
 - **Inline Quantity Editing:** Double-click the **Qty** column or use the Part panel before converting; setting quantity to **`0` or below** excludes the part from all outputs (DXF, NC1, PDF, CSV).
-- **Laser Marking:** Optional part mark, project name, custom text, and dashed/solid bend lines on `MARK` / `SCRIBE` / `2` layer (single-stroke vector lines or DXF TEXT).
+- **Laser Marking:** Optional part mark, project name, custom text, and dashed/solid bend lines on `MARK` / `SCRIBE` / `2` layer (single-stroke vector lines or DXF TEXT). Text is placed on solid material, clear of holes, cut-outs, edges and bend lines; it shrinks if needed, and the part is flagged when nothing fits.
 
 ## Architecture & Project Layout
 
@@ -102,7 +113,7 @@ print(f"Done: {report.ok} parts, overview DXF: {report.overview_path}")
 
 1. Download the latest **`Lyta.exe`** from [GitHub Releases](https://github.com/ADLMedia/Lyta/releases/latest).
 2. Double-click to run, select your Tekla DSTV (`.nc1`) folder, review previews and quantities, and click **Convert**.
-3. Optional: in **Settings › Tekla**, install the `-- Lyta_Adet.lyta` report to your Tekla versions. Running it in Tekla updates the part quantities in the open Lyta window. The same button installs the `Lyta_Plaka` macro: select plates in Tekla, double-click the macro in Applications & Components, and the DSTV files are created and opened in Lyta.
+3. Optional: click the warning icon in the header, or in **Settings › Tekla** install the `-- Lyta_Adet.lyta` report to your Tekla versions. Running it in Tekla updates the part quantities in the open Lyta window. The same button installs the `Lyta_Plaka` macro: select plates in Tekla, double-click the macro in Applications & Components, and the DSTV files are created and opened in Lyta.
 
 ## Run from Source, Test & Build
 

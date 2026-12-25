@@ -11,7 +11,7 @@ import traceback
 from dataclasses import replace
 from datetime import datetime
 
-from PySide6.QtCore import QByteArray, Qt, QItemSelectionModel, QTimer
+from PySide6.QtCore import QByteArray, QItemSelectionModel, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -61,16 +62,21 @@ from lyta.ui.widgets import (
     COLS,
     ICON_FOLDER,
     ICON_REFRESH,
+    ICON_WARN,
     NOTE_COL,
     QTY_COL,
     THUMB_ROLE,
+    FieldRow,
+    MarkSample,
     NumItem,
     PartPreview,
     PieceItem,
     QtyDelegate,
     StatChip,
+    SwitchRow,
     ThumbDelegate,
     card,
+    glyph_icon,
     icon_button,
 )
 
@@ -149,6 +155,10 @@ class MainWindow(QMainWindow):
         if self.s.window_geometry:
             self.restoreGeometry(QByteArray.fromBase64(self.s.window_geometry.encode("ascii", "ignore")))
 
+        self.tekla_page.skip = self.s.tekla_skip
+        self.tekla_page.changed.connect(self._update_tekla_warning)
+        QTimer.singleShot(0, self.tekla_page.refresh)
+
         self.table.setFocus()
         if link:
             self.load_qty_report(link)
@@ -189,6 +199,11 @@ class MainWindow(QMainWindow):
         for b in (self.btn_src_browse, self.btn_src_refresh, self.btn_src_open):
             lay.addWidget(b)
         lay.addSpacing(12)
+        self.btn_tekla = icon_button(ICON_WARN)
+        self.btn_tekla.setObjectName("WarnBtn")
+        self.btn_tekla.clicked.connect(self._install_tekla)
+        self.btn_tekla.hide()
+        lay.addWidget(self.btn_tekla)
         for b in (self.btn_qty, self.btn_settings):
             lay.addWidget(b)
         for b in (self.btn_src_browse, self.btn_qty, self.btn_settings):
@@ -421,326 +436,237 @@ class MainWindow(QMainWindow):
         return inner
 
     def _build_settings_dialog(self):
-        """Ayarlar, işlem kaydı ve Hakkında: solda konu listesi olan ayrı pencere."""
+        """Ayarlar, işlem kaydı ve Hakkında: solda konu listesi, sağda satır satır ayarlar."""
         self.settings_dlg = QDialog(self)
         self.settings_dlg.setWindowIcon(app_icon())
-        self.settings_dlg.resize(760, 560)
+        self.settings_dlg.resize(860, 640)
         dl = QHBoxLayout(self.settings_dlg)
         dl.setContentsMargins(0, 0, 0, 0)
         dl.setSpacing(0)
         self.nav = QListWidget()
         self.nav.setObjectName("Nav")
-        self.nav.setFixedWidth(160)
+        self.nav.setFixedWidth(186)
+        self.nav.setIconSize(QSize(18, 18))
         self.pages = QStackedWidget()
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
         dl.addWidget(self.nav)
         dl.addWidget(self.pages, 1)
+        self.page_titles: list[QLabel] = []
 
-        def _make_scroll_page() -> tuple[QScrollArea, QVBoxLayout]:
+        def add_page(glyph: str, scroll: bool = True) -> QVBoxLayout:
             pg = QWidget()
             pg.setObjectName("Page")
             pl = QVBoxLayout(pg)
-            pl.setContentsMargins(16, 16, 16, 16)
-            pl.setSpacing(10)
-            sa = QScrollArea()
-            sa.setWidgetResizable(True)
-            sa.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-            sa.setWidget(pg)
-            return sa, pl
+            pl.setContentsMargins(24, 18, 24, 20)
+            pl.setSpacing(8)
+            title = QLabel()
+            title.setObjectName("PageTitle")
+            pl.addWidget(title)
+            self.page_titles.append(title)
+            page: QWidget = pg
+            if scroll:
+                page = QScrollArea()
+                page.setWidgetResizable(True)
+                page.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+                page.setWidget(pg)
+            self.nav.addItem(QListWidgetItem(glyph_icon(glyph, C["muted"], C["accent"]), ""))
+            self.pages.addWidget(page)
+            return pl
 
-        # --- Alt sekme 1: Genel & Standart ---
-        pg_gen, l_gen = _make_scroll_page()
+        def group(page: QVBoxLayout, *rows: QWidget) -> QLabel:
+            title = QLabel()
+            title.setObjectName("GroupTitle")
+            page.addWidget(title)
+            box, lay, _ = card()
+            lay.setContentsMargins(0, 0, 0, 0)
+            lay.setSpacing(0)
+            for r in rows:
+                lay.addWidget(r)
+            page.addWidget(box)
+            return title
 
-        c_loc, l_loc, self.t_card_locale = card(t("set.card_locale"))
-        loc_form = QFormLayout()
-        loc_form.setLabelAlignment(Qt.AlignLeft)
-        loc_form.setHorizontalSpacing(14)
-        loc_form.setVerticalSpacing(8)
+        def combo(*items: tuple[str, object]) -> QComboBox:
+            cb = QComboBox()
+            for text, data in items:
+                cb.addItem(text, data)
+            return cb
 
-        self.cb_lang_set = QComboBox()
-        for code in SUPPORTED_LANGUAGES:
-            self.cb_lang_set.addItem(f"{LANGUAGE_NAMES[code]} ({code.upper()})", code)
-        self.lbl_lang_set = QLabel(t("set.language"))
-        loc_form.addRow(self.lbl_lang_set, self.cb_lang_set)
+        def note() -> QLabel:
+            lbl = QLabel()
+            lbl.setObjectName("RowNote")
+            lbl.setWordWrap(True)
+            return lbl
 
-        self.cb_standard = QComboBox()
-        self.cb_standard.addItem(t("set.std_auto"), "AUTO")
-        self.cb_standard.addItem(t("set.std_iso"), "ISO_DIN")
-        self.cb_standard.addItem(t("set.std_asme"), "ASME")
-        self.lbl_standard = QLabel(t("set.standard"))
-        loc_form.addRow(self.lbl_standard, self.cb_standard)
+        def spin(**kw) -> QDoubleSpinBox:
+            return QDoubleSpinBox(**kw)
 
-        l_loc.addLayout(loc_form)
-        l_gen.addWidget(c_loc)
-
-        c1, l1, self.t_card_material = card(t("set.card_material"))
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignLeft)
-        form.setHorizontalSpacing(14)
-        form.setVerticalSpacing(8)
-        self.cb_material = QComboBox()
-        for key, k_tr in (
-            ("AUTO", "set.mat_auto"),
-            ("MS", "set.mat_ms"),
-            ("SS", "set.mat_ss"),
-            ("AL", "set.mat_al"),
-            ("NONE", "set.mat_none"),
-        ):
-            self.cb_material.addItem(t(k_tr), key)
-        self.lbl_mat_map = QLabel(t("set.mat_map"))
-        form.addRow(self.lbl_mat_map, self.cb_material)
-        l1.addLayout(form)
-        self.chk_fl = QCheckBox(t("set.chk_fl"))
-        l1.addWidget(self.chk_fl)
-        self.chk_l = QCheckBox(t("set.chk_l"))
-        self.chk_l.setToolTip(t("set.chk_l_tip"))
-        l1.addWidget(self.chk_l)
-        btn_row = QHBoxLayout()
-        self.btn_reset_settings = QPushButton(t("set.btn_reset"))
-        self.btn_reset_settings.setCursor(Qt.PointingHandCursor)
-        self.btn_reset_settings.clicked.connect(self._reset_settings)
-        self.btn_clear_ov = QPushButton(t("set.btn_clear_ov"))
-        self.btn_clear_ov.setCursor(Qt.PointingHandCursor)
+        # --- Genel ---
+        page = add_page("\ue713")
+        self.lbl_lang_set, self.lbl_standard, self.lbl_mat_map = QLabel(), QLabel(), QLabel()
+        self.cb_lang_set = combo(*((LANGUAGE_NAMES[c], c) for c in SUPPORTED_LANGUAGES))
+        self.cb_standard = combo(("", "AUTO"), ("", "ISO_DIN"), ("", "ASME"))
+        self.t_card_locale = group(
+            page, FieldRow(self.lbl_lang_set, self.cb_lang_set), FieldRow(self.lbl_standard, self.cb_standard)
+        )
+        self.cb_material = combo(("", "AUTO"), ("", "MS"), ("", "SS"), ("", "AL"), ("", "NONE"))
+        self.chk_fl, self.chk_l = SwitchRow(), SwitchRow()
+        self.t_card_material = group(page, FieldRow(self.lbl_mat_map, self.cb_material), self.chk_fl, self.chk_l)
+        self.lbl_reset, self.lbl_clear_ov = QLabel(), QLabel()
+        self.btn_reset_settings, self.btn_clear_ov = QPushButton(), QPushButton()
+        self.btn_reset_settings.clicked.connect(self._ask_reset_settings)
         self.btn_clear_ov.clicked.connect(self._clear_all_overrides)
-        btn_row.addWidget(self.btn_reset_settings)
-        btn_row.addWidget(self.btn_clear_ov)
-        btn_row.addStretch(1)
-        l_gen.addWidget(c1)
-        l_gen.addLayout(btn_row)
-        l_gen.addStretch(1)
-
-        # --- Alt sekme 2: Büküm & Kesit ---
-        pg_bend, l_bend_pg = _make_scroll_page()
-
-        c2, l2, self.t_card_bend = card(t("set.card_bend"))
-        bm_form = QFormLayout()
-        bm_form.setLabelAlignment(Qt.AlignLeft)
-        bm_form.setHorizontalSpacing(14)
-        bm_form.setVerticalSpacing(8)
-        self.cb_bend_mode = QComboBox()
-        self.cb_bend_mode.addItem(t("set.bend_mode_bd"), "UNFOLD_BD")
-        self.cb_bend_mode.addItem(t("set.bend_mode_nobd"), "UNFOLD_NO_BD")
-        self.cb_bend_mode.addItem(t("set.bend_mode_3view"), "SECTION_ONLY")
-        self.cb_bend_mode.addItem(t("set.bend_mode_skip"), "SKIP_MANUAL")
-        self.lbl_bend_mode = QLabel(t("set.bend_mode"))
-        bm_form.addRow(self.lbl_bend_mode, self.cb_bend_mode)
-        l2.addLayout(bm_form)
-
-        self.bend_form = QFormLayout()
-        self.bend_form.setHorizontalSpacing(14)
-        self.bend_form.setVerticalSpacing(8)
-
-        self.cb_method = QComboBox()
-        self.cb_method.addItem(t("set.method_din"), "DIN6935")
-        self.cb_method.addItem(t("set.method_k"), "KFACTOR")
-        self.cb_method.addItem(t("set.method_t"), "TFACTOR")
-        self.lbl_method = QLabel(t("set.bend_method"))
-        self.bend_form.addRow(self.lbl_method, self.cb_method)
-
-        rrow = QHBoxLayout()
-        self.chk_rfile = QCheckBox(t("set.radius_file"))
-        self.sp_radius = QDoubleSpinBox(decimals=1, minimum=0.0, maximum=100.0, singleStep=0.5, suffix=" mm")
-        self.sp_radius.setFixedWidth(100)
-        rrow.addWidget(self.chk_rfile)
-        rrow.addSpacing(8)
-        rrow.addWidget(self.sp_radius)
-        rrow.addStretch(1)
-        self.radius_row_widget = QWidget()
-        self.radius_row_widget.setLayout(rrow)
-        rrow.setContentsMargins(0, 0, 0, 0)
-        self.lbl_radius = QLabel(t("set.inner_radius"))
-        self.bend_form.addRow(self.lbl_radius, self.radius_row_widget)
-
-        self.sp_k = QDoubleSpinBox(decimals=3, minimum=0.0, maximum=0.5, singleStep=0.01)
-        self.lbl_k = QLabel(t("set.k_factor"))
-        self.bend_form.addRow(self.lbl_k, self.sp_k)
-
-        self.sp_n = QDoubleSpinBox(decimals=2, minimum=0.0, maximum=5.0, singleStep=0.05, suffix=" × t")
-        self.lbl_n = QLabel(t("set.t_factor"))
-        self.bend_form.addRow(self.lbl_n, self.sp_n)
-        l2.addLayout(self.bend_form)
-
-        self.lbl_bd_example = QLabel("")
-        self.lbl_bd_example.setStyleSheet(
-            "background:#f5f3ff; color:#5b21b6; border:1px solid #ddd6fe; border-radius:6px; padding:8px;"
+        for btn in (self.btn_reset_settings, self.btn_clear_ov):
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setAutoDefault(False)
+        self.t_card_reset = group(
+            page,
+            FieldRow(self.lbl_reset, self.btn_reset_settings, wide=False),
+            FieldRow(self.lbl_clear_ov, self.btn_clear_ov, wide=False),
         )
-        self.lbl_bd_example.setWordWrap(True)
-        l2.addWidget(self.lbl_bd_example)
-        l_bend_pg.addWidget(c2)
+        page.addStretch(1)
 
-        c_disp, l_disp, self.t_card_section = card(t("set.card_section"))
-        disp_form = QFormLayout()
-        disp_form.setLabelAlignment(Qt.AlignLeft)
-        disp_form.setHorizontalSpacing(14)
-        disp_form.setVerticalSpacing(8)
-
-        self.cb_sec_dim = QComboBox()
-        self.cb_sec_dim.addItem(t("set.sec_outer"), "OUTER")
-        self.cb_sec_dim.addItem(t("set.sec_inner"), "INNER")
-        self.lbl_sec_dim = QLabel(t("set.sec_dim"))
-        disp_form.addRow(self.lbl_sec_dim, self.cb_sec_dim)
-
-        self.cb_bendline = QComboBox()
-        self.cb_bendline.addItem(t("set.bl_dash"), "KO_DASH")
-        self.cb_bendline.addItem(t("set.bl_solid"), "KO")
-        self.cb_bendline.addItem(t("set.bl_ka"), "KA")
-        self.cb_bendline.addItem(t("set.bl_none"), "NONE")
-        self.lbl_bendline = QLabel(t("set.bend_line"))
-        disp_form.addRow(self.lbl_bendline, self.cb_bendline)
-        l_disp.addLayout(disp_form)
-
-        self.chk_bend_pdf = QCheckBox(t("set.chk_bend_pdf"))
-        self.chk_dxf_display = QCheckBox(t("set.chk_dxf_display"))
-        self.chk_bend_mark_angle = QCheckBox(t("set.chk_bend_angle"))
-        l_disp.addWidget(self.chk_bend_pdf)
-        l_disp.addWidget(self.chk_dxf_display)
-        l_disp.addWidget(self.chk_bend_mark_angle)
-        l_bend_pg.addWidget(c_disp)
-        l_bend_pg.addStretch(1)
-
-        # --- Alt sekme 3: Çıktı & DXF ---
-        pg_dxf, l_dxf_pg = _make_scroll_page()
-
-        c_dxf, l_dxf, self.t_card_dxf = card(t("set.card_dxf"))
-        dxf_form = QFormLayout()
-        dxf_form.setLabelAlignment(Qt.AlignLeft)
-        dxf_form.setHorizontalSpacing(14)
-        dxf_form.setVerticalSpacing(8)
-
-        self.cb_dxf_geom = QComboBox()
-        self.cb_dxf_geom.addItem(t("set.dxf_geom_line"), "LINE_ARC")
-        self.cb_dxf_geom.addItem(t("set.dxf_geom_poly"), "LWPOLYLINE")
-        self.lbl_dxf_geom = QLabel(t("set.dxf_geom"))
-        dxf_form.addRow(self.lbl_dxf_geom, self.cb_dxf_geom)
-
-        self.cb_dxf_cut_layer = QComboBox()
-        self.cb_dxf_cut_layer.addItem(t("set.dxf_cut_0"), "0")
-        self.cb_dxf_cut_layer.addItem(t("set.dxf_cut_cut"), "CUT")
-        self.lbl_dxf_cut_layer = QLabel(t("set.dxf_cut_layer"))
-        dxf_form.addRow(self.lbl_dxf_cut_layer, self.cb_dxf_cut_layer)
-
-        self.cb_dxf_layer = QComboBox()
-        self.cb_dxf_layer.addItem("MARK (ACI 2)", "MARK")
-        self.cb_dxf_layer.addItem("SCRIBE (ACI 2)", "SCRIBE")
-        self.cb_dxf_layer.addItem("2 (ACI 2)", "2")
-        self.lbl_dxf_layer = QLabel(t("set.dxf_layer"))
-        dxf_form.addRow(self.lbl_dxf_layer, self.cb_dxf_layer)
-
-        self.cb_dxf_text = QComboBox()
-        self.cb_dxf_text.addItem(t("set.dxf_text_vec"), "VECTOR")
-        self.cb_dxf_text.addItem(t("set.dxf_text_txt"), "TEXT")
-        self.lbl_dxf_text = QLabel(t("set.dxf_text"))
-        dxf_form.addRow(self.lbl_dxf_text, self.cb_dxf_text)
-
-        c_files, l_files, self.t_card_files = card(t("set.card_files"))
-        files_form = QFormLayout()
-        files_form.setHorizontalSpacing(14)
-        self.cb_dxf_name = QComboBox()
-        self.cb_dxf_name.addItem(t("set.dxf_name_det"), "DETAILED")
-        self.cb_dxf_name.addItem(t("set.dxf_name_simple"), "SIMPLE")
-        self.lbl_dxf_name = QLabel(t("set.dxf_name"))
-        files_form.addRow(self.lbl_dxf_name, self.cb_dxf_name)
-        l_files.addLayout(files_form)
-        l_dxf.addLayout(dxf_form)
-
-        self.chk_dxf_name_mat = QCheckBox(t("set.chk_dxf_mat"))
-        self.chk_dxf_group_thk = QCheckBox(t("set.chk_dxf_group"))
-        self.chk_dxf_overview = QCheckBox(t("set.chk_dxf_overview"))
-        self.chk_dxf_csv = QCheckBox(t("set.chk_dxf_csv"))
-        self.chk_backup = QCheckBox(t("set.chk_backup"))
-        l_files.addWidget(self.chk_dxf_name_mat)
-        l_files.addWidget(self.chk_dxf_group_thk)
-        l_files.addWidget(self.chk_dxf_overview)
-        l_files.addWidget(self.chk_dxf_csv)
-        self.chk_over = QCheckBox(t("footer.overwrite"))
-        l_files.addWidget(self.chk_over)
-        l_files.addWidget(self.chk_backup)
-        self.lbl_dxf_name_example = QLabel("")
-        self.lbl_dxf_name_example.setStyleSheet(
-            "background:#f8fafc; color:#334155; border:1px solid #e2e8f0; border-radius:6px; padding:6px 8px; font-size:8.5pt;"
+        # --- Büküm ---
+        page = add_page("\ue7ad")
+        self.lbl_bend_mode, self.lbl_method, self.lbl_radius = QLabel(), QLabel(), QLabel()
+        self.lbl_k, self.lbl_n = QLabel(), QLabel()
+        self.cb_bend_mode = combo(("", "UNFOLD_BD"), ("", "UNFOLD_NO_BD"), ("", "SECTION_ONLY"), ("", "SKIP_MANUAL"))
+        self.cb_method = combo(("", "DIN6935"), ("", "KFACTOR"), ("", "TFACTOR"))
+        self.chk_rfile = SwitchRow()
+        self.sp_radius = spin(decimals=1, minimum=0.0, maximum=100.0, singleStep=0.5, suffix=" mm")
+        self.sp_k = spin(decimals=3, minimum=0.0, maximum=0.5, singleStep=0.01)
+        self.sp_n = spin(decimals=2, minimum=0.0, maximum=5.0, singleStep=0.05, suffix=" × t")
+        self.lbl_bd_example = note()
+        self.t_card_bend = group(
+            page,
+            FieldRow(self.lbl_bend_mode, self.cb_bend_mode),
+            FieldRow(self.lbl_method, self.cb_method),
+            self.chk_rfile,
+            FieldRow(self.lbl_radius, self.sp_radius, wide=False),
+            FieldRow(self.lbl_k, self.sp_k, wide=False),
+            FieldRow(self.lbl_n, self.sp_n, wide=False),
+            self.lbl_bd_example,
         )
-        l_files.insertWidget(2, self.lbl_dxf_name_example)
-        l_dxf_pg.addWidget(c_files)
-        l_dxf_pg.addWidget(c_dxf)
-        l_dxf_pg.addStretch(1)
-
-        # --- Alt sekme 4: Markalama ---
-        pg_mark, l_mark_pg = _make_scroll_page()
-
-        c_mark, l_mark, self.t_card_mark = card(t("set.card_mark"))
-        self.chk_mark = QCheckBox(t("set.chk_mark"))
-        l_mark.addWidget(self.chk_mark)
-
-        mk_checks = QHBoxLayout()
-        self.chk_mark_piece = QCheckBox(t("set.chk_mark_piece"))
-        self.chk_mark_proj = QCheckBox(t("set.chk_mark_proj"))
-        mk_checks.addWidget(self.chk_mark_piece)
-        mk_checks.addWidget(self.chk_mark_proj)
-        mk_checks.addStretch(1)
-        l_mark.addLayout(mk_checks)
-
-        self.mark_form = QFormLayout()
-        self.mark_form.setHorizontalSpacing(14)
-        self.mark_form.setVerticalSpacing(8)
-        self.ed_mark_proj = QLineEdit()
-        self.ed_mark_proj.setPlaceholderText(t("set.mark_proj_ph"))
-        self.lbl_mark_proj = QLabel(t("set.mark_proj"))
-        self.mark_form.addRow(self.lbl_mark_proj, self.ed_mark_proj)
-
-        self.ed_mark_custom = QLineEdit()
-        self.ed_mark_custom.setPlaceholderText(t("set.mark_custom_ph"))
-        self.lbl_mark_custom = QLabel(t("set.mark_custom"))
-        self.mark_form.addRow(self.lbl_mark_custom, self.ed_mark_custom)
-
-        self.sp_mark_h = QDoubleSpinBox(decimals=0, minimum=4, maximum=30, singleStep=1, suffix=" mm")
-        self.sp_mark_h.setFixedWidth(90)
-        self.lbl_mark_h = QLabel(t("set.mark_height"))
-        self.mark_form.addRow(self.lbl_mark_h, self.sp_mark_h)
-        l_mark.addLayout(self.mark_form)
-
-        self.lbl_mark_example = QLabel("")
-        self.lbl_mark_example.setStyleSheet(
-            "background:#f0fdfa; color:#0f766e; border:1px solid #ccfbf1; border-radius:6px; padding:8px;"
+        self.lbl_sec_dim, self.lbl_bendline = QLabel(), QLabel()
+        self.cb_sec_dim = combo(("", "OUTER"), ("", "INNER"))
+        self.cb_bendline = combo(("", "KO_DASH"), ("", "KO"), ("", "KA"), ("", "NONE"))
+        self.chk_bend_pdf, self.chk_dxf_display, self.chk_bend_mark_angle = SwitchRow(), SwitchRow(), SwitchRow()
+        self.t_card_section = group(
+            page,
+            self.chk_bend_pdf,
+            self.chk_dxf_display,
+            FieldRow(self.lbl_sec_dim, self.cb_sec_dim),
+            FieldRow(self.lbl_bendline, self.cb_bendline),
+            self.chk_bend_mark_angle,
         )
-        self.lbl_mark_example.setWordWrap(True)
-        l_mark.addWidget(self.lbl_mark_example)
-        l_mark_pg.addWidget(c_mark)
-        l_mark_pg.addStretch(1)
+        page.addStretch(1)
 
-        pg_tekla, l_tekla = _make_scroll_page()
+        # --- Çıktı ---
+        page = add_page("\ue74e")
+        self.lbl_dxf_name = QLabel()
+        self.cb_dxf_name = combo(("", "DETAILED"), ("", "SIMPLE"))
+        self.lbl_dxf_name_example = note()
+        self.chk_dxf_name_mat, self.chk_dxf_group_thk = SwitchRow(), SwitchRow()
+        self.chk_dxf_overview, self.chk_dxf_csv = SwitchRow(), SwitchRow()
+        self.chk_over, self.chk_backup = SwitchRow(), SwitchRow()
+        self.t_card_names = group(
+            page,
+            FieldRow(self.lbl_dxf_name, self.cb_dxf_name),
+            self.lbl_dxf_name_example,
+            self.chk_dxf_name_mat,
+            self.chk_dxf_group_thk,
+        )
+        self.t_card_files = group(page, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_over, self.chk_backup)
+        self.lbl_dxf_geom, self.lbl_dxf_cut_layer = QLabel(), QLabel()
+        self.lbl_dxf_layer, self.lbl_dxf_text = QLabel(), QLabel()
+        self.cb_dxf_geom = combo(("", "LINE_ARC"), ("", "LWPOLYLINE"))
+        self.cb_dxf_cut_layer = combo(("", "0"), ("", "CUT"))
+        self.cb_dxf_layer = combo(("MARK", "MARK"), ("SCRIBE", "SCRIBE"), ("2", "2"))
+        self.cb_dxf_text = combo(("", "VECTOR"), ("", "TEXT"))
+        self.t_card_dxf = group(
+            page,
+            FieldRow(self.lbl_dxf_geom, self.cb_dxf_geom),
+            FieldRow(self.lbl_dxf_cut_layer, self.cb_dxf_cut_layer),
+            FieldRow(self.lbl_dxf_layer, self.cb_dxf_layer),
+            FieldRow(self.lbl_dxf_text, self.cb_dxf_text),
+        )
+        page.addStretch(1)
+
+        # --- Markalama ---
+        page = add_page("\ue70f")
+        self.chk_mark, self.chk_mark_piece, self.chk_mark_proj = SwitchRow(), SwitchRow(), SwitchRow()
+        self.lbl_mark_proj, self.lbl_mark_custom, self.lbl_mark_h = QLabel(), QLabel(), QLabel()
+        self.ed_mark_proj, self.ed_mark_custom = QLineEdit(), QLineEdit()
+        self.sp_mark_h = spin(decimals=0, minimum=4, maximum=30, singleStep=1, suffix=" mm")
+        self.mark_sample = MarkSample()
+        self.t_card_mark = group(page, self.chk_mark)
+        self.t_card_mark.hide()
+        self.t_card_mark_content = group(
+            page,
+            self.chk_mark_piece,
+            self.chk_mark_proj,
+            FieldRow(self.lbl_mark_proj, self.ed_mark_proj),
+            FieldRow(self.lbl_mark_custom, self.ed_mark_custom),
+            FieldRow(self.lbl_mark_h, self.sp_mark_h, wide=False),
+        )
+        self.t_card_mark_sample = group(page, self.mark_sample)
+        self.mark_sample.parentWidget().layout().setContentsMargins(0, 8, 0, 0)
+        page.addStretch(1)
+
+        # --- Tekla, işlem kaydı, Hakkında ---
+        page = add_page("\ue71b")
         self.tekla_page = TeklaPage()
-        l_tekla.addWidget(self.tekla_page)
-        l_tekla.addStretch(1)
+        page.addWidget(self.tekla_page)
+        page.addStretch(1)
+        page = add_page("\ue81c", scroll=False)
         self.log_view = QPlainTextEdit()
         self.log_view.setReadOnly(True)
+        page.addWidget(self.log_view, 1)
+        page = add_page("\ue946")
         self.about_page = AboutPage()
-        for page in (pg_gen, pg_bend, pg_dxf, pg_mark, pg_tekla, self.log_view, self.about_page):
-            self.nav.addItem("")
-            self.pages.addWidget(page)
+        page.addWidget(self.about_page)
+        page.addStretch(1)
         self.nav.setCurrentRow(0)
 
         self.cb_lang_set.currentIndexChanged.connect(self._on_settings_lang_changed)
-        for wdg in (
+        for cb in (
             self.cb_standard, self.cb_material, self.cb_bend_mode,
             self.cb_method, self.cb_bendline, self.cb_sec_dim,
             self.cb_dxf_geom, self.cb_dxf_cut_layer,
             self.cb_dxf_layer, self.cb_dxf_text, self.cb_dxf_name,
         ):
-            wdg.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            wdg.setMinimumContentsLength(12)
-            wdg.currentIndexChanged.connect(self._on_setting_changed)
-        for wdg in (
+            cb.currentIndexChanged.connect(self._on_setting_changed)
+        for chk in (
             self.chk_fl, self.chk_l, self.chk_rfile, self.chk_over, self.chk_backup,
             self.chk_bend_mark_angle, self.chk_bend_pdf, self.chk_mark, self.chk_mark_piece, self.chk_mark_proj,
             self.chk_dxf_name_mat, self.chk_dxf_group_thk, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_dxf_display,
         ):
-            wdg.toggled.connect(self._on_setting_changed)
-        for wdg in (self.sp_radius, self.sp_k, self.sp_n):
-            wdg.setFixedWidth(110)
-            wdg.valueChanged.connect(self._on_setting_changed)
-        self.sp_mark_h.valueChanged.connect(self._on_setting_changed)
+            chk.toggled.connect(self._on_setting_changed)
+        for sp in (self.sp_radius, self.sp_k, self.sp_n, self.sp_mark_h):
+            sp.setFixedWidth(110)
+            sp.valueChanged.connect(self._on_setting_changed)
         self.ed_mark_proj.textChanged.connect(self._on_setting_changed)
         self.ed_mark_custom.textChanged.connect(self._on_setting_changed)
+
+    def _update_tekla_warning(self):
+        """Tekla kurulu ama Lyta bağlantısı eksik veya eskiyse başlıkta uyarı simgesi gösterir."""
+        pending = self.tekla_page.pending()
+        self.btn_tekla.setVisible(bool(pending))
+        if pending:
+            key = "tk.warn_old" if all(v.state == "old" for v in pending) else "tk.warn_none"
+            names = ", ".join(v.name for v in pending)
+            self.btn_tekla.setToolTip(t(key, self.s.language, names=names))
+        if self.s.tekla_skip != self.tekla_page.skip:
+            self.s.tekla_skip = self.tekla_page.skip
+            self.s.save()
+
+    def _install_tekla(self):
+        pending = self.tekla_page.pending()
+        if pending and self.tekla_page.install(pending):
+            names = ", ".join(v.name for v in pending)
+            show_info(
+                self, t("tk.done", self.s.language, names=names),
+                f"{t('tk.use_macro', self.s.language)}\n\n{t('tk.restart', self.s.language)}", kind="ok",
+            )
 
     def _open_settings(self):
         self.settings_dlg.show()
@@ -872,6 +798,7 @@ class MainWindow(QMainWindow):
             "set.sub_general", "set.sub_bend", "set.sub_output", "set.sub_mark", "", "tab.log", "tab.about",
         )):
             self.nav.item(i).setText(t(key, lang) if key else "Tekla")
+            self.page_titles[i].setText(self.nav.item(i).text())
         self.tekla_page.retranslate()
         self.about_page.retranslate()
 
@@ -926,7 +853,10 @@ class MainWindow(QMainWindow):
         ))
         self.chk_fl.setText(t("set.chk_fl", lang))
         self.chk_l.setText(t("set.chk_l", lang))
-        self.chk_l.setToolTip(t("set.chk_l_tip", lang))
+        self.chk_l.set_description(t("set.chk_l_tip", lang))
+        self.t_card_reset.setText(t("set.card_reset", lang))
+        self.lbl_reset.setText(t("set.lbl_reset", lang))
+        self.lbl_clear_ov.setText(t("set.lbl_clear_ov", lang))
         self.btn_reset_settings.setText(t("set.btn_reset", lang))
         self.btn_clear_ov.setText(t("set.btn_clear_ov", lang))
 
@@ -959,7 +889,9 @@ class MainWindow(QMainWindow):
         # Settings: 3. Output & DXF
         self.t_card_dxf.setText(t("set.card_dxf", lang))
         self.t_card_files.setText(t("set.card_files", lang))
+        self.t_card_names.setText(t("set.card_names", lang))
         self.chk_over.setText(t("footer.overwrite", lang))
+        self.chk_over.set_description(t("set.over_note", lang))
         self.lbl_dxf_geom.setText(t("set.dxf_geom", lang))
         _relabel_combo(self.cb_dxf_geom, (("LINE_ARC", "set.dxf_geom_line"), ("LWPOLYLINE", "set.dxf_geom_poly")))
         self.lbl_dxf_cut_layer.setText(t("set.dxf_cut_layer", lang))
@@ -976,7 +908,8 @@ class MainWindow(QMainWindow):
         self.chk_backup.setText(t("set.chk_backup", lang))
 
         # Settings: 4. Marking
-        self.t_card_mark.setText(t("set.card_mark", lang))
+        self.t_card_mark_content.setText(t("set.card_mark", lang))
+        self.t_card_mark_sample.setText(t("set.card_mark_sample", lang))
         self.chk_mark.setText(t("set.chk_mark", lang))
         self.chk_mark_piece.setText(t("set.chk_mark_piece", lang))
         self.chk_mark_proj.setText(t("set.chk_mark_proj", lang))
@@ -988,6 +921,7 @@ class MainWindow(QMainWindow):
         # Footer
         self.btn_out.setText(t("header.browse", lang))
         self.btn_out_open.setToolTip(t("header.open_folder", lang))
+        self._update_tekla_warning()
         self._update_convert_btn_text()
 
     # ------------------------------------------------------------- settings sync
@@ -1110,6 +1044,11 @@ class MainWindow(QMainWindow):
         self._update_output_controls()
         self._reanalyze_timer.start()
 
+    def _ask_reset_settings(self):
+        lang = self.s.language
+        if ask_confirm(self.settings_dlg, t("dlg.reset_title", lang), t("dlg.reset_msg", lang), yes_text=t("dlg.yes", lang)):
+            self._reset_settings()
+
     def _reset_settings(self):
         src = self.s.last_source_dir
         ovs = dict(self.s.overrides)
@@ -1117,6 +1056,7 @@ class MainWindow(QMainWindow):
         self.s = core.Settings(
             last_source_dir=src, overrides=ovs, language=lang,
             window_geometry=self.s.window_geometry, split_sizes=self.s.split_sizes,
+            tekla_skip=self.s.tekla_skip,
         )
         self._loading = True
         self._apply_settings_to_ui()
@@ -1127,10 +1067,10 @@ class MainWindow(QMainWindow):
 
     def _clear_all_overrides(self):
         if not self.s.overrides:
-            show_info(self, t("dlg.clear_ov_title"), t("part.override_empty"))
+            show_info(self.settings_dlg, t("dlg.clear_ov_title"), t("part.override_empty"))
             return
         if not ask_confirm(
-            self, t("dlg.clear_ov_title"),
+            self.settings_dlg, t("dlg.clear_ov_title"),
             t("dlg.clear_ov_msg"),
             yes_text=t("dlg.yes"),
         ):
@@ -1145,14 +1085,14 @@ class MainWindow(QMainWindow):
         method = self.cb_method.currentData()
         uses_r = method in ("DIN6935", "KFACTOR")
 
+        self.chk_rfile.setVisible(bd_on and uses_r)
         for wdg, visible in (
             (self.cb_method, bd_on),
-            (self.radius_row_widget, bd_on and uses_r),
+            (self.sp_radius, bd_on and uses_r and not self.chk_rfile.isChecked()),
             (self.sp_k, bd_on and method == "KFACTOR"),
             (self.sp_n, bd_on and method == "TFACTOR"),
         ):
-            self.bend_form.setRowVisible(wdg, visible)
-        self.sp_radius.setEnabled(not self.chk_rfile.isChecked())
+            wdg.parentWidget().setVisible(visible)
         self.chk_bend_mark_angle.setEnabled(self.cb_bendline.currentData() != "NONE")
         self.lbl_bd_example.setVisible(bd_on)
         if bd_on:
@@ -1160,16 +1100,16 @@ class MainWindow(QMainWindow):
             bd, label = core.bend_deduction(t_mm, 1.5 * t_mm, self.s)
             self.lbl_bd_example.setText(
                 f"8 mm, 110 + 60 L → BD <b>{bd:.1f} mm</b> → <b>{170 - bd:.1f} mm</b>"
-                f"<br><span style='font-size:8pt'>{label}</span>"
+                f"  ·  {label}"
             )
 
     def _update_mark_controls(self):
         on = self.chk_mark.isChecked()
-        self.chk_mark_piece.setVisible(on)
-        self.chk_mark_proj.setVisible(on)
-        self.mark_form.setRowVisible(self.ed_mark_proj, on and self.chk_mark_proj.isChecked())
-        self.mark_form.setRowVisible(self.ed_mark_custom, on)
-        self.mark_form.setRowVisible(self.sp_mark_h, on)
+        for title in (self.t_card_mark_content, self.t_card_mark_sample):
+            title.setVisible(on)
+        self.chk_mark_piece.parentWidget().setVisible(on)
+        self.mark_sample.parentWidget().setVisible(on)
+        self.ed_mark_proj.parentWidget().setVisible(self.chk_mark_proj.isChecked())
 
         lang = self.s.language
         folder = self.src_edit.text().strip() if hasattr(self, "src_edit") else ""
@@ -1179,15 +1119,12 @@ class MainWindow(QMainWindow):
         else:
             self.ed_mark_proj.setPlaceholderText(t("set.mark_proj_ph", lang))
 
-        self.lbl_mark_example.setVisible(on)
         if on:
             use_tr = self._current_fmt() in ("DXF", "BOTH")
             sample = core.build_mark_text(
                 "PLK\\1", folder or "PROJE_ADI", self.s, core.PartOverride(), preserve_turkish=use_tr
             )
-            self.lbl_mark_example.setText(
-                t("set.mark_sample", lang, sample=sample) if sample else t("set.mark_empty_msg", lang)
-            )
+            self.mark_sample.set_sample(sample, self.s.mark_height, t("set.mark_empty_msg", lang))
 
     def _set_output_format(self, fmt: str):
         self._apply_format_buttons(fmt)

@@ -2,6 +2,18 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.8.0] - 2026-12-25
+
+### Lazer yazısı
+- **Yazı artık deliğe, boşluğa veya parça dışına gelmez:** Yer, parçanın gerçek dış konturuna, iç boşluklarına, deliklerine ve büküm çizgilerine bakılarak seçilir. Eskiden yalnız dış ölçü kutusu ile delikler hesaba katılıyordu.
+- İstenen boyda yer yoksa yazı küçülür (en az 4 mm). Yine sığmıyorsa yazı konmaz ve parça listede uyarıyla gösterilir.
+- Büküm açısı yazıları da aynı kurala uyar, parça yazısının üstüne binmez.
+
+### Arayüz
+- **Tekla uyarı simgesi:** Bilgisayarda Tekla olup Lyta bağlantısı kurulu değilse veya eskiyse ana ekranın üstünde küçük sarı bir simge çıkar. Tıklayınca rapor ve makro kurulur, simge kaybolur. Ayarlardan bilerek kapatılan sürüm için uyarılmaz.
+- **Ayarlar baştan düzenlendi:** Konu simgeleri, satır satır ayarlar, açma/kapama anahtarları ve daha kısa adlar. Lazer yazısının sac üzerindeki örneği görünür.
+- "Varsayılanlara dön" önce onay ister. Sayfa kaydırılırken üzerinden geçilen kutunun değeri değişmez.
+
 ## [1.7.0] - 2026-12-25
 
 ### Büküm föyü

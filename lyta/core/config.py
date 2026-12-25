@@ -100,6 +100,7 @@ class Settings:
     last_source_dir: str = ""
     window_geometry: str = ""          # pencere konumu ve boyutu (base64)
     split_sizes: list[int] = field(default_factory=list)
+    tekla_skip: list[str] = field(default_factory=list)  # kullanıcının bağlantıyı bilerek kaldırdığı Tekla sürümleri
     overrides: dict[str, dict] = field(default_factory=dict)
 
     @classmethod

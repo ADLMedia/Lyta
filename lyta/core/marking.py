@@ -232,15 +232,90 @@ def _point_to_segment_dist(px: float, py: float, x1: float, y1: float, x2: float
     return math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
 
 
-def _box_hits_bend(rx0: float, ry0: float, rx1: float, ry1: float, b: BendLine, pad: float = 5.0) -> bool:
-    """Kutu büküm çizgisine pad mesafesi içindeyse True döner."""
-    bx0, bx1 = min(b.x1, b.x2) - pad, max(b.x1, b.x2) + pad
-    by0, by1 = min(b.y1, b.y2) - pad, max(b.y1, b.y2) + pad
-    if rx1 < bx0 or rx0 > bx1 or ry1 < by0 or ry0 > by1:
-        return False
-    cx, cy = (rx0 + rx1) / 2.0, (ry0 + ry1) / 2.0
-    pts = [(cx, cy), (rx0, ry0), (rx1, ry0), (rx1, ry1), (rx0, ry1)]
-    return any(_point_to_segment_dist(px, py, b.x1, b.y1, b.x2, b.y2) < pad for px, py in pts)
+CHAR_W = 0.62        # karakter ilerlemesi / yazı yüksekliği
+MIN_MARK_H = 4       # mm; bundan küçük yazı okunmaz
+_Seg = tuple[float, float, float, float, float]   # x1, y1, x2, y2, bırakılacak boşluk
+
+
+class _FreeSpace:
+    """Yazının kesim konturuna, boşluklara, deliklere ve bükümlere değmeden sığacağı yerleri bulur.
+
+    Geometri yazı yatay olacak şekilde -angle kadar döndürülür. Her engel, çevresinde boşluk bırakılacak bir
+    doğru parçasıdır; belli bir satırda yazı merkezinin giremeyeceği aralıklar bunlardan doğrudan çıkar.
+    """
+
+    def __init__(self, rings, holes: list[Hole], bends: list[BendLine], angle: float,
+                 clear: float, bend_clear: float, boxes=()):
+        self.ca, self.sa = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+        self.rings = [[self.to_local(*pt) for pt in ring] for ring in rings if len(ring) >= 3]
+        self.segs: list[_Seg] = []
+        for ring in self.rings:
+            for (xa, ya), (xb, yb) in zip(ring, ring[1:] + ring[:1]):
+                self.segs.append((xa, ya, xb, yb, clear))
+        for h in holes:
+            self._add(h.x, h.y, h.x + h.ex, h.y + h.ey, h.d / 2.0 + clear)
+        for bl in bends:
+            self._add(bl.x1, bl.y1, bl.x2, bl.y2, bend_clear)
+        for x0, y0, x1, y1 in boxes:
+            self._add(x0, y0, x1, y1, clear)
+            self._add(x0, y1, x1, y0, clear)
+
+    def _add(self, x1: float, y1: float, x2: float, y2: float, pad: float) -> None:
+        self.segs.append((*self.to_local(x1, y1), *self.to_local(x2, y2), pad))
+
+    def to_local(self, x: float, y: float) -> tuple[float, float]:
+        return x * self.ca + y * self.sa, -x * self.sa + y * self.ca
+
+    def to_plate(self, x: float, y: float) -> tuple[float, float]:
+        return x * self.ca - y * self.sa, x * self.sa + y * self.ca
+
+    def _inside(self, x: float, y: float) -> bool:
+        odd = False
+        for ring in self.rings:
+            for (xa, ya), (xb, yb) in zip(ring, ring[1:] + ring[:1]):
+                if (ya > y) != (yb > y) and x < xa + (y - ya) * (xb - xa) / (yb - ya):
+                    odd = not odd
+        return odd
+
+    def row(self, cy: float, w: float, h: float) -> list[tuple[float, float]]:
+        """Merkezi cy yüksekliğinde olan w × h kutu için serbest merkez x aralıkları."""
+        blocked: list[tuple[float, float]] = []
+        for x1, y1, x2, y2, pad in self.segs:
+            lo, hi = cy - h / 2.0 - pad, cy + h / 2.0 + pad
+            if max(y1, y2) <= lo or min(y1, y2) >= hi:
+                continue
+            if abs(y2 - y1) > 1e-9:
+                f1, f2 = sorted(((lo - y1) / (y2 - y1), (hi - y1) / (y2 - y1)))
+                f1, f2 = max(0.0, f1), min(1.0, f2)
+                x1, x2 = x1 + (x2 - x1) * f1, x1 + (x2 - x1) * f2
+            blocked.append((min(x1, x2) - w / 2.0 - pad, max(x1, x2) + w / 2.0 + pad))
+        blocked.sort()
+        free: list[tuple[float, float]] = []
+        for i, (x_lo, x_hi) in enumerate(blocked):
+            if i == 0:
+                end = x_hi
+                continue
+            if x_lo > end + 1e-6 and self._inside((end + x_lo) / 2.0, cy):
+                free.append((end, x_lo))
+            end = max(end, x_hi)
+        return free
+
+    def mark(self, cx: float, cy: float, w: float, h: float, angle: float) -> dict:
+        """Yerel merkezden DXF/SI başlangıç noktası ve plaka üzerindeki kapsayan kutu."""
+        corners = [self.to_plate(cx + sx * w / 2.0, cy + sy * h / 2.0) for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+        return {
+            "x": round(corners[0][0], 2),
+            "y": round(corners[0][1], 2),
+            "angle": round(angle, 2),
+            "height": int(round(h)),
+            "rect": (round(min(xs), 2), round(min(ys), 2), round(max(xs), 2), round(max(ys), 2)),
+        }
+
+
+def _heights(pref: float) -> list[int]:
+    top = max(MIN_MARK_H, int(round(pref)))
+    return list(range(top, MIN_MARK_H - 1, -1))
 
 
 def place_mark_text(
@@ -250,109 +325,67 @@ def place_mark_text(
     pref_height: float,
     bend_y: float | None = None,
     bends: list[BendLine] | None = None,
+    inner: list[list[tuple[float, float]]] | None = None,
 ) -> dict | None:
-    """Deliklerden ve tüm büküm çizgilerinden kaçınarak en uygun yazı konumunu hesaplar."""
-    if not outer_pts or not text:
+    """Yazıyı parçanın dolu yerine koyar: kenar, iç boşluk, delik ve bükümlere değmez.
+
+    İstenen yükseklikte yer yoksa yazı küçültülür; en küçük boyda da sığmıyorsa None döner.
+    """
+    if len(outer_pts) < 3 or not text:
         return None
     xs = [pt[0] for pt in outer_pts]
     ys = [pt[1] for pt in outer_pts]
     x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-    w, h_plate = x1 - x0, y1 - y0
-    if w < 15.0 or h_plate < 12.0:
-        return None
-
-    margin = 4.0
     bend_list = list(bends or [])
     if bend_y is not None and not bend_list:
         bend_list = [BendLine(x0, bend_y, x1, bend_y, 90.0)]
 
-    # X ve Y bölgelerini yatay/dikey büküm çizgilerine göre böl
-    x_cuts = [x0 + margin, x1 - margin]
-    y_cuts = [y0 + margin, y1 - margin]
-    for b in bend_list:
-        if abs(b.y1 - b.y2) <= 1.0:
-            y_cuts.append(b.y1)
-        if abs(b.x1 - b.x2) <= 1.0:
-            x_cuts.append(b.x1)
+    # Hedef: bükümlerin ayırdığı en geniş kolun ortası
+    def _widest_mid(lo: float, hi: float, cuts: list[float]) -> float:
+        pts = sorted([lo, hi, *cuts])
+        a, b = max(zip(pts, pts[1:]), key=lambda q: q[1] - q[0])
+        return (a + b) / 2.0
 
-    def _split_regions(cuts: list[float], lo: float, hi: float) -> list[tuple[float, float]]:
-        pts = sorted(cuts)
-        regs: list[tuple[float, float]] = []
-        for i in range(len(pts) - 1):
-            a_c, b_c = pts[i], pts[i + 1]
-            ra = max(lo, a_c + (6.0 if a_c > lo + 1e-3 else 0.0))
-            rb = min(hi, b_c - (6.0 if b_c < hi - 1e-3 else 0.0))
-            if rb - ra >= 6.0:
-                regs.append((ra, rb))
-        return regs or [(lo, hi)]
+    target = (
+        _widest_mid(x0, x1, [b.x1 for b in bend_list if abs(b.x1 - b.x2) <= 1.0]),
+        _widest_mid(y0, y1, [b.y1 for b in bend_list if abs(b.y1 - b.y2) <= 1.0]),
+    )
+    rings = [outer_pts, *(inner or [])]
+    long_side = max(x1 - x0, y1 - y0)
+    spaces: dict[float, list[tuple[float, _FreeSpace]]] = {}
 
-    x_regions = _split_regions(x_cuts, x0 + margin, x1 - margin)
-    y_regions = _split_regions(y_cuts, y0 + margin, y1 - margin)
+    def _best(th: int, clear: float, bend_clear: float) -> dict | None:
+        if clear not in spaces:
+            spaces[clear] = [
+                (ang, _FreeSpace(rings, holes, bend_list, ang, clear, bend_clear)) for ang in (0.0, 90.0)
+            ]
+        tw = len(text) * th * CHAR_W
+        best: tuple[float, dict] | None = None
+        for ang, space in spaces[clear]:
+            tx, ty = space.to_local(*target)
+            loc_y = [pt[1] for pt in space.rings[0]]
+            lo, hi = min(loc_y) + th / 2.0 + clear, max(loc_y) - th / 2.0 - clear
+            if hi < lo:
+                continue
+            n = max(2, min(48, int((hi - lo) / max(1.0, th / 3.0)) + 1))
+            rows = {lo + (hi - lo) * i / n for i in range(n + 1)}
+            rows.add(max(lo, min(hi, ty)))
+            for cy in sorted(rows):
+                for f_lo, f_hi in space.row(cy, tw, th):
+                    cx = max(f_lo, min(f_hi, tx))
+                    score = math.hypot(cx - tx, cy - ty) + (0.15 * long_side if ang else 0.0)
+                    if best is None or score < best[0] - 1e-6:
+                        best = (score, {"text": text, **space.mark(cx, cy, tw, th, ang)})
+        return best[1] if best else None
 
-    hole_boxes = []
-    for hl in holes:
-        r = hl.d / 2.0 + 3.0
-        hx0 = min(hl.x, hl.x + hl.ex) - r
-        hx1 = max(hl.x, hl.x + hl.ex) + r
-        hy0 = min(hl.y, hl.y + hl.ey) - r
-        hy1 = max(hl.y, hl.y + hl.ey) + r
-        hole_boxes.append((hx0, hy0, hx1, hy1))
-
-    best: tuple[float, dict] | None = None
-    for angle in (0.0, 90.0):
-        for rx_min, rx_max in x_regions:
-            reg_w = max(4.0, rx_max - rx_min)
-            for ry_min, ry_max in y_regions:
-                reg_h = max(4.0, ry_max - ry_min)
-                if angle == 0.0:
-                    max_h = min(pref_height, (0.86 * reg_w) / max(len(text) * 0.62, 1.0), 0.72 * reg_h)
-                else:
-                    max_h = min(pref_height, (0.86 * reg_h) / max(len(text) * 0.62, 1.0), 0.72 * reg_w)
-                th_val = max(4.0, float(int(max(4.0, max_h))))
-                tw_val = max(th_val, len(text) * th_val * 0.62)
-
-                bw = tw_val if angle == 0.0 else th_val
-                bh = th_val if angle == 0.0 else tw_val
-
-                mx_reg = (rx_min + rx_max) / 2.0
-                my_reg = (ry_min + ry_max) / 2.0
-                cand_centers = [
-                    (mx_reg, my_reg),
-                    (mx_reg, ry_min + bh / 2.0 + 2.0),
-                    (mx_reg, ry_max - bh / 2.0 - 2.0),
-                    (mx_reg, ry_min + 0.25 * reg_h),
-                    (mx_reg, ry_min + 0.75 * reg_h),
-                    (rx_min + 0.25 * reg_w, my_reg),
-                    (rx_min + 0.75 * reg_w, my_reg),
-                ]
-                for cx, cy in cand_centers:
-                    rx0 = max(rx_min, min(cx - bw / 2.0, rx_max - bw))
-                    ry0 = max(ry_min, min(cy - bh / 2.0, ry_max - bh))
-                    rx1 = rx0 + bw
-                    ry1 = ry0 + bh
-
-                    score = -th_val * 2.0 + (15.0 if angle == 90.0 else 0.0)
-                    if rx0 < x0 + 2.0 or rx1 > x1 - 2.0 or ry0 < y0 + 2.0 or ry1 > y1 - 2.0:
-                        score += 2000.0
-                    if any(_box_hits_bend(rx0, ry0, rx1, ry1, b, pad=5.0) for b in bend_list):
-                        score += 800.0
-                    for hx0, hy0, hx1, hy1 in hole_boxes:
-                        if rx0 < hx1 and rx1 > hx0 and ry0 < hy1 and ry1 > hy0:
-                            score += 1000.0
-
-                    ox = rx0 if angle == 0.0 else rx1
-                    oy = ry0
-                    cand = {
-                        "text": text,
-                        "x": round(ox, 2),
-                        "y": round(oy, 2),
-                        "angle": angle,
-                        "height": int(round(th_val)),
-                        "rect": (round(rx0, 2), round(ry0, 2), round(rx1, 2), round(ry1, 2)),
-                    }
-                    if best is None or score < best[0]:
-                        best = (score, cand)
-    return best[1] if best else None
+    # Boy korunur; yer varsa kenardan ve delikten uzak durulur, yoksa boşluk daralır, sonra yazı küçülür
+    for levels in (((14.0, 14.0), (8.0, 10.0), (4.0, 8.0)), ((2.0, 5.0),)):
+        for th in _heights(pref_height):
+            for clear, bend_clear in levels:
+                mark = _best(th, clear, bend_clear)
+                if mark:
+                    return mark
+    return None
 
 
 def place_bend_angle_marks(
@@ -361,87 +394,47 @@ def place_bend_angle_marks(
     bends: list[BendLine],
     pref_height: float,
     lang: str | None = None,
+    inner: list[list[tuple[float, float]]] | None = None,
+    boxes: list[tuple[float, float, float, float]] | None = None,
 ) -> list[dict]:
-    """Her büküm çizgisinin yanına markalama katmanı için büküm açısı yazısı konumu hesaplar."""
-    if not outer_pts or not bends:
+    """Her büküm çizgisinin yanına büküm açısını yazar; yer yoksa o bükümü atlar. boxes: dolu yazı alanları."""
+    if len(outer_pts) < 3 or not bends:
         return []
-    xs = [pt[0] for pt in outer_pts]
-    ys = [pt[1] for pt in outer_pts]
-    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-    hole_boxes = [
-        (
-            min(hl.x, hl.x + hl.ex) - hl.d / 2.0 - 2.5,
-            min(hl.y, hl.y + hl.ey) - hl.d / 2.0 - 2.5,
-            max(hl.x, hl.x + hl.ex) + hl.d / 2.0 + 2.5,
-            max(hl.y, hl.y + hl.ey) + hl.d / 2.0 + 2.5,
-        )
-        for hl in holes
-    ]
     out: list[dict] = []
+    taken = list(boxes or [])
     for idx, b in enumerate(bends, 1):
         dxf_txt = format_bend_label(
             b.angle, style="mark", up_word=tr("mark.up", lang), down_word=tr("mark.down", lang)
         )
-        si_txt = dxf_txt.replace("°", "")
-        b_len = math.hypot(b.x2 - b.x1, b.y2 - b.y1)
-        if b_len < 20.0:
-            continue
-        ang_raw = math.degrees(math.atan2(b.y2 - b.y1, b.x2 - b.x1))
-        if abs(abs(ang_raw) - 90.0) < 10.0:
-            text_ang = 90.0
-        elif ang_raw > 90.0:
-            text_ang = ang_raw - 180.0
-        elif ang_raw <= -90.0:
-            text_ang = ang_raw + 180.0
-        else:
-            text_ang = ang_raw
-
-        th_val = float(max(4, min(int(round(min(pref_height, 8.0))), int(max(4.0, (b_len * 0.7) / max(len(dxf_txt) * 0.62, 1.0))))))
-        tw_val = len(dxf_txt) * th_val * 0.62
-        bw = tw_val if abs(text_ang) < 45.0 else th_val
-        bh = th_val if abs(text_ang) < 45.0 else tw_val
-
-        rad_a = math.radians(text_ang)
-        nx, ny = -math.sin(rad_a), math.cos(rad_a)
-        best_c: tuple[float, dict] | None = None
-        for frac in (0.5, 0.25, 0.75, 0.15, 0.85):
-            bx = b.x1 + (b.x2 - b.x1) * frac
-            by = b.y1 + (b.y2 - b.y1) * frac
-            for side in (1.0, -1.0):
-                off = side * (th_val / 2.0 + 4.5)
-                cx = bx + nx * off
-                cy = by + ny * off
-                rx0 = max(x0 + 2.5, min(cx - bw / 2.0, x1 - 2.5 - bw))
-                ry0 = max(y0 + 2.5, min(cy - bh / 2.0, y1 - 2.5 - bh))
-                rx1 = rx0 + bw
-                ry1 = ry0 + bh
-                sc = 0.0 if frac == 0.5 else 20.0
-                if rx0 < x0 + 2.0 or rx1 > x1 - 2.0 or ry0 < y0 + 2.0 or ry1 > y1 - 2.0:
-                    sc += 2000.0
-                if _box_hits_bend(rx0, ry0, rx1, ry1, b, pad=2.0):
-                    sc += 900.0
-                for other_b in bends:
-                    if other_b is not b and _box_hits_bend(rx0, ry0, rx1, ry1, other_b, pad=4.0):
-                        sc += 800.0
-                for hx0, hy0, hx1, hy1 in hole_boxes:
-                    if rx0 < hx1 and rx1 > hx0 and ry0 < hy1 and ry1 > hy0:
-                        sc += 1000.0
-                ox = rx0 if abs(text_ang) < 45.0 else rx1
-                oy = ry0
-                cand = {
-                    "text": si_txt,
-                    "dxf_text": dxf_txt,
-                    "x": round(ox, 2),
-                    "y": round(oy, 2),
-                    "angle": round(text_ang, 2),
-                    "height": int(round(th_val)),
-                    "rect": (round(rx0, 2), round(ry0, 2), round(rx1, 2), round(ry1, 2)),
-                    "index": idx,
-                }
-                if best_c is None or sc < best_c[0]:
-                    best_c = (sc, cand)
-        if best_c:
-            out.append(best_c[1])
+        ang = math.degrees(math.atan2(b.y2 - b.y1, b.x2 - b.x1))
+        if ang > 90.0 + 1e-6:
+            ang -= 180.0
+        elif ang <= -90.0 + 1e-6:
+            ang += 180.0
+        found = None
+        for clear in (2.5, 1.5):
+            space = _FreeSpace([outer_pts, *(inner or [])], holes, bends, ang, clear, 2.0, taken)
+            (xa, yb), (xb, _) = space.to_local(b.x1, b.y1), space.to_local(b.x2, b.y2)
+            mid = (xa + xb) / 2.0
+            for th in _heights(min(pref_height, 8.0)):
+                tw = len(dxf_txt) * th * CHAR_W
+                spots = [
+                    (abs(cx - mid), -side, cx, yb + side * off)
+                    for side in (1.0, -1.0)
+                    for off in (th / 2.0 + 4.5,)
+                    for f_lo, f_hi in space.row(yb + side * off, tw, th)
+                    for cx in (max(f_lo, min(f_hi, mid)),)
+                    if min(xa, xb) <= cx <= max(xa, xb)
+                ]
+                if spots:
+                    _, _, cx, cy = min(spots)
+                    found = space.mark(cx, cy, tw, th, ang)
+                    break
+            if found:
+                break
+        if found:
+            taken.append(found["rect"])
+            out.append({"text": dxf_txt.replace("°", ""), "dxf_text": dxf_txt, **found, "index": idx})
     return out
 
 

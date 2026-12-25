@@ -178,8 +178,8 @@ class ConvertSummaryDialog(QDialog):
             os.startfile(path)
 
 
-def show_info(parent: QWidget | None, title: str, message: str) -> None:
-    LytaDialog(parent, title, message, kind="info").exec()
+def show_info(parent: QWidget | None, title: str, message: str, kind: str = "info") -> None:
+    LytaDialog(parent, title, message, kind=kind).exec()
 
 
 def show_warn(parent: QWidget | None, title: str, message: str) -> None:
