@@ -93,3 +93,12 @@ def profile_matches(row: str, profile: str) -> bool:
         t.startswith(prof) and not re.match(r"[\d.,]", t[len(prof):] or " ")
         for t in row.upper().split()[1:]
     )
+
+
+def is_folder_link(path: str) -> bool:
+    """Tekla makrosunun yazdığı, bulunduğu klasörü Lyta'da açtıran .lyta dosyası mı?"""
+    try:
+        with open(path, "rb") as f:
+            return f.read(64).startswith(b"LYTA|FOLDER|")
+    except OSError:
+        return False

@@ -2,6 +2,13 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.4.0] - 2026-12-25
+
+### Yeni
+- **Tekla makrosu `Lyta_Plaka`:** Tekla'da plakalar seçilip makro çalıştırılınca Tekla'nın kendi NC motoru DSTV dosyalarını üretir (`DSTV for plates` ve `DSTV for profiles`), Lyta açılır ve klasörü yükler. Dosyalar model klasöründe `Lyta\<tarih_saat>` altına yazılır; adetler modelin toplamıdır. Çıktı klasörü otomatiğe döner, böylece DXF / NC1 / PDF çıktıları da aynı klasörün içine yazılır.
+- Seçili plakaların veya modelde aynı profilden başka parçaların numaralaması güncel değilse makro çalışmaz ve pozları bildirir.
+- Makro `Ayarlar › Tekla` sekmesinden adet raporuyla birlikte kurulur. 1.3.0'dan geçenler `Hepsine kur` düğmesine bir kez basmalıdır.
+
 ## [1.3.0] - 2026-12-25
 
 ### Yeni

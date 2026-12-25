@@ -18,7 +18,7 @@ from lyta.ui.widgets import card, hint
 
 
 class TeklaPage(QWidget):
-    """Adet raporunu kurulu Tekla sürümlerine kurar / kaldırır."""
+    """Adet raporunu ve plaka makrosunu kurulu Tekla sürümlerine kurar / kaldırır."""
 
     def __init__(self):
         super().__init__()
@@ -81,7 +81,7 @@ class TeklaPage(QWidget):
             state = v.state
             chk = QCheckBox(f"Tekla {v.name}")
             chk.setChecked(state != "none")
-            chk.setToolTip("\n".join(str(f) for f in v.folders))
+            chk.setToolTip("\n".join(str(f) for f in v.files if f.suffix != ".bmp"))
             chk.clicked.connect(lambda on, ver=v: self._run([ver.install if on else ver.remove], bind=on))
             lbl = QLabel(t(f"tk.st_{state}"))
             lbl.setStyleSheet(f"color:{colors[state]};")

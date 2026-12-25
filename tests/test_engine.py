@@ -602,11 +602,15 @@ class TestTeklaInstall(unittest.TestCase):
             (new / "2026.0/Environments/default/Steel/Detailing/ReportsAndTemplates").mkdir(parents=True)
             (new / "2026.0/Environments/common/system").mkdir(parents=True)
             (old / "19.0/Environments/default/system").mkdir(parents=True)
+            macros = old / "19.0/Environments/Common/macros/modeling"
+            macros.mkdir(parents=True)
             vers = find_tekla_versions([new, old])
             self.assertEqual([(v.name, len(v.folders), v.state) for v in vers], [("2026.0", 1, "none"), ("19.0", 1, "none")])
             for v in vers:
                 v.install()
                 self.assertEqual(v.state, "ok")
+            self.assertEqual({p.name for p in macros.iterdir()}, {"Lyta_Plaka.cs", "Lyta_Plaka.bmp", "Lyta_Plaka_big.bmp"})
+            self.assertIn(b"CreateNCFilesFromSelected", (macros / "Lyta_Plaka.cs").read_bytes())
             txt = (vers[1].folders[0] / TEMPLATE_NAME).read_text("ascii")
             self.assertIn("version = 3.21;", txt)
             self.assertNotIn("outputencoding", txt)
@@ -615,6 +619,15 @@ class TestTeklaInstall(unittest.TestCase):
             self.assertEqual(vers[0].state, "old")
             vers[0].remove()
             self.assertEqual(vers[0].state, "none")
+
+    def test_folder_link(self):
+        from lyta.core.qty_report import is_folder_link
+        with tempfile.TemporaryDirectory() as tmp:
+            p = pathlib.Path(tmp) / "Lyta.lyta"
+            p.write_text("LYTA|FOLDER|END\n")
+            self.assertTrue(is_folder_link(str(p)))
+            p.write_text("LYTA|1|END\n")
+            self.assertFalse(is_folder_link(str(p)))
 
     def test_version_compare(self):
         from lyta.core.updater import is_newer

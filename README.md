@@ -102,7 +102,7 @@ print(f"Done: {report.ok} parts, overview DXF: {report.overview_path}")
 
 1. Download the latest **`Lyta.exe`** from [GitHub Releases](https://github.com/ADLMedia/Lyta/releases/latest).
 2. Double-click to run, select your Tekla DSTV (`.nc1`) folder, review previews and quantities, and click **Convert**.
-3. Optional: in **Settings › Tekla**, install the `-- Lyta_Adet.lyta` report to your Tekla versions. Running it in Tekla updates the part quantities in the open Lyta window.
+3. Optional: in **Settings › Tekla**, install the `-- Lyta_Adet.lyta` report to your Tekla versions. Running it in Tekla updates the part quantities in the open Lyta window. The same button installs the `Lyta_Plaka` macro: select plates in Tekla, double-click the macro in Applications & Components, and the DSTV files are created and opened in Lyta.
 
 ## Run from Source, Test & Build
 
