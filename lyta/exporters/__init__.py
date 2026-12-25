@@ -7,16 +7,26 @@ otomatik yüklenmez; ihtiyaç duyulduğunda `from lyta.exporters import pdf_bend
 """
 from __future__ import annotations
 
-from lyta.exporters.csv_report import write_part_list_csv
-from lyta.exporters.dxf_common import (
-    build_dxf_filename,
-    dxf_category_folder,
-    dxf_thickness_folder,
-    extract_plate_dxf_geometry,
-)
-from lyta.exporters.dxf_overview import export_overview_dxf
-from lyta.exporters.dxf_part import export_dxf
-from lyta.exporters.nc1 import write_nc1
+from importlib import import_module
+
+# ezdxf + numpy yüklemesi yarım saniyeyi aşar; açılışı yavaşlatmasın diye ilk kullanımda yüklenir (PEP 562)
+_SOURCES = {
+    "build_dxf_filename": "dxf_common",
+    "dxf_category_folder": "dxf_common",
+    "dxf_thickness_folder": "dxf_common",
+    "export_dxf": "dxf_part",
+    "export_overview_dxf": "dxf_overview",
+    "extract_plate_dxf_geometry": "dxf_common",
+    "write_nc1": "nc1",
+    "write_part_list_csv": "csv_report",
+}
+
+
+def __getattr__(name: str):
+    if name not in _SOURCES:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    return getattr(import_module(f"{__name__}.{_SOURCES[name]}"), name)
+
 
 __all__ = [
     "build_dxf_filename",

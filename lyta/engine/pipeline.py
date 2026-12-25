@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 from typing import Callable
 
+from lyta import exporters
 from lyta.core.config import Settings
 from lyta.core.models import (
     ConversionReport,
@@ -22,11 +23,6 @@ from lyta.core.models import (
 from lyta.core.standards import resolve_standard
 from lyta.core.utils import detect_project_name, fmt_thk, format_bend_label
 from lyta.engine.analyzer import analyze_directory, analyze_file, preview_geometry
-from lyta.exporters.csv_report import write_part_list_csv
-from lyta.exporters.dxf_common import build_dxf_filename, dxf_category_folder
-from lyta.exporters.dxf_overview import export_overview_dxf
-from lyta.exporters.dxf_part import export_dxf
-from lyta.exporters.nc1 import write_nc1
 from lyta.i18n import t as tr
 
 ProgressCallback = Callable[
@@ -55,32 +51,32 @@ def write_outputs(
     if fmt == "NC1":
         if skip_nc1_for_bent:
             dxf_base = out_dir or os.path.join(os.path.dirname(res.path), "Lyta_DXF")
-            sub = dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
+            sub = exporters.dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
             dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
-            dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
-            written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
+            dxf_name = exporters.build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
+            written.append(exporters.export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
         else:
-            written.append(write_nc1(res, s, out_dir))
+            written.append(exporters.write_nc1(res, s, out_dir))
     elif fmt == "DXF":
         dxf_base = out_dir or os.path.join(os.path.dirname(res.path), "Lyta_DXF")
-        sub = dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
+        sub = exporters.dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
         dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
-        dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
-        written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
+        dxf_name = exporters.build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
+        written.append(exporters.export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
     else:  # BOTH
         if out_dir:
             nc1_dir = os.path.join(out_dir, "NC1")
             dxf_base = os.path.join(out_dir, "DXF")
             if not skip_nc1_for_bent:
-                written.append(write_nc1(res, s, nc1_dir))
+                written.append(exporters.write_nc1(res, s, nc1_dir))
         else:
             if not skip_nc1_for_bent:
-                written.append(write_nc1(res, s, None))
+                written.append(exporters.write_nc1(res, s, None))
             dxf_base = os.path.join(os.path.dirname(res.path), "Lyta_DXF")
-        sub = dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
+        sub = exporters.dxf_category_folder(res, s.language) if s.dxf_group_by_thickness else ""
         dxf_dir = os.path.join(dxf_base, sub) if sub else dxf_base
-        dxf_name = build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
-        written.append(export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
+        dxf_name = exporters.build_dxf_filename(res, s, used_dxf_names, folder_key=sub)
+        written.append(exporters.export_dxf(res, s, os.path.join(dxf_dir, dxf_name)))
     return written
 
 
@@ -185,7 +181,7 @@ class LytaEngine:
                             for b in bends_list
                         )
                         csv_dosya = (
-                            os.path.join(dxf_category_folder(r, lang), os.path.basename(tp))
+                            os.path.join(exporters.dxf_category_folder(r, lang), os.path.basename(tp))
                             if s.dxf_group_by_thickness
                             else os.path.basename(tp)
                         )
@@ -214,7 +210,7 @@ class LytaEngine:
 
         if fmt in ("DXF", "BOTH") and s.dxf_export_overview and todo:
             try:
-                report.overview_path = export_overview_dxf(
+                report.overview_path = exporters.export_overview_dxf(
                     todo,
                     s,
                     os.path.join(dxf_root_dir, tr("out.file_overview", lang)),
@@ -226,7 +222,7 @@ class LytaEngine:
 
         if fmt in ("DXF", "BOTH") and s.dxf_export_csv and csv_rows:
             try:
-                report.csv_path = write_part_list_csv(csv_rows, dxf_root_dir, lang)
+                report.csv_path = exporters.write_part_list_csv(csv_rows, dxf_root_dir, lang)
                 _log(tr("log.written", lang, path=report.csv_path))
             except Exception as ex:
                 _log(tr("log.write_failed", lang, name=tr("out.file_csv", lang), err=ex))

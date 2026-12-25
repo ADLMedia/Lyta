@@ -455,13 +455,12 @@ class StandardsI18nAndHatchTests(unittest.TestCase):
             try:
                 w = MainWindow()
                 w._switch_language("en")
-                self.assertEqual(w.tabs.tabText(1), "Settings")
-                self.assertIn("ASME", w.lbl_std_badge.text())
+                self.assertEqual(w.btn_settings.text(), "Settings")
+                self.assertEqual(w.nav.item(6).text(), "About")
                 w._switch_language("de")
-                self.assertEqual(w.tabs.tabText(1), "Einstellungen")
-                self.assertIn("ISO/DIN", w.lbl_std_badge.text())
+                self.assertEqual(w.btn_settings.text(), "Einstellungen")
                 w._switch_language("tr")
-                self.assertEqual(w.tabs.tabText(1), "Ayarlar")
+                self.assertEqual(w.btn_settings.text(), "Ayarlar")
                 w.close()
             finally:
                 if orig is not None:

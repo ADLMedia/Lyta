@@ -2,6 +2,18 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.5.0] - 2026-12-25
+
+### Arayüz
+- **Ana pencere sadeleşti:** Solda parça listesi, sağda seçili parça, altta tek satır çıktı ayarı kaldı. Yalnızca işe yarayan alanlar görünür: büküm ayarları sadece bükümlü parçada, not sütunu sadece not varsa, süzgeçler sadece listeyi daraltıyorsa çıkar.
+- **Ayarlar ayrı pencerede:** Tekla bağlantısı, işlem kaydı ve Hakkında da buradadır. Kapalı bir özelliğin alt ayarları gizlenir.
+- "Kaynak NC1 dosyalarının üzerine yaz" seçeneği `Ayarlar › Çıktı` altına taşındı; açıkken alt satırda belirtilir.
+- Klasör boşsa veya seçilmemişse ne yapılacağı ekranın ortasında yazar.
+
+### Hız
+- Program yaklaşık iki kat hızlı açılır; `Lyta.exe` 67 MB yerine 43 MB'tır.
+- Tekla makrosundan açılınca önce son klasör taranmaz, doğrudan yeni klasör yüklenir.
+
 ## [1.4.1] - 2026-12-25
 
 ### Düzeltmeler

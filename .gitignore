@@ -12,6 +12,7 @@ dist/
 build_lyta/
 dist_lyta/
 *.spec
+!lyta.spec
 
 # User & test outputs
 *.dxf
