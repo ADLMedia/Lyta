@@ -11,8 +11,8 @@ import traceback
 from dataclasses import replace
 from datetime import datetime
 
-from PySide6.QtCore import Qt, QItemSelectionModel, QTimer
-from PySide6.QtGui import QAction, QColor, QFont
+from PySide6.QtCore import QByteArray, Qt, QItemSelectionModel, QTimer
+from PySide6.QtGui import QAction, QColor, QFont, QKeySequence, QShortcut
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -48,7 +48,7 @@ from PySide6.QtWidgets import (
 )
 
 from lyta import APP_NAME, APP_SHORT, APP_VERSION, core
-from lyta.engine import LytaEngine
+from lyta.engine import LytaEngine, preview_geometry
 from lyta.engine.pipeline import default_output_folder
 from lyta.tekla_install import refresh_file_association
 from lyta.i18n import LANGUAGE_NAMES, SUPPORTED_LANGUAGES, set_language, t
@@ -57,15 +57,19 @@ from lyta.ui.dialogs import ConvertSummaryDialog, ask_confirm, show_info, show_w
 from lyta.ui.pages import AboutPage, TeklaPage
 from lyta.ui.theme import C, KIND_COLORS, app_icon, apply_light_palette, build_qss
 from lyta.ui.widgets import (
+    BADGE_ROLE,
     COLS,
     ICON_FOLDER,
     ICON_REFRESH,
     NOTE_COL,
     QTY_COL,
+    THUMB_ROLE,
     NumItem,
     PartPreview,
+    PieceItem,
     QtyDelegate,
     StatChip,
+    ThumbDelegate,
     card,
     icon_button,
 )
@@ -107,14 +111,14 @@ class MainWindow(QMainWindow):
         wl.setContentsMargins(16, 12, 16, 12)
         wl.setSpacing(10)
         wl.addLayout(self._build_stats_row())
-        split = QSplitter(Qt.Horizontal)
+        split = self.split = QSplitter(Qt.Horizontal)
         split.setHandleWidth(12)
         split.setChildrenCollapsible(False)
         split.addWidget(self._build_table_card())
         split.addWidget(self._build_part_panel())
         split.setStretchFactor(0, 1)
         split.setStretchFactor(1, 1)
-        split.setSizes([640, 660])
+        split.setSizes(self.s.split_sizes if len(self.s.split_sizes) == 2 else [640, 660])
         wl.addWidget(split, 1)
 
         self.body = QStackedWidget()
@@ -134,6 +138,16 @@ class MainWindow(QMainWindow):
         self._update_bend_controls()
         self._update_mark_controls()
         self._update_output_controls()
+
+        for keys, slot in (
+            ("F5", lambda: self.analyze(keep_selection=True)),
+            ("Ctrl+O", self.browse_source),
+            ("Ctrl+F", lambda: (self.search.setFocus(), self.search.selectAll())),
+            ("Ctrl+Return", self.btn_convert.click),
+        ):
+            QShortcut(QKeySequence(keys), self, activated=slot)
+        if self.s.window_geometry:
+            self.restoreGeometry(QByteArray.fromBase64(self.s.window_geometry.encode("ascii", "ignore")))
 
         self.table.setFocus()
         if link:
@@ -243,26 +257,31 @@ class MainWindow(QMainWindow):
         self.table.setEditTriggers(
             QAbstractItemView.DoubleClicked | QAbstractItemView.EditKeyPressed
         )
+        self.table.setItemDelegateForColumn(0, ThumbDelegate(self.table))
         self.table.setItemDelegateForColumn(QTY_COL, QtyDelegate(self.table))
         self.table.setAlternatingRowColors(True)
         self.table.setShowGrid(False)
         self.table.setSortingEnabled(True)
         self.table.setWordWrap(False)
-        self.table.verticalHeader().setDefaultSectionSize(30)
+        self.table.verticalHeader().setDefaultSectionSize(38)
         hh = self.table.horizontalHeader()
         hh.setHighlightSections(False)
         hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         hh.setSortIndicatorClearable(False)
         hh.setSectionResizeMode(QHeaderView.Interactive)
         hh.setStretchLastSection(True)
-        for i, wdt in enumerate((28, 90, 78, 68, 92, 100, 46)):
+        for i, wdt in enumerate((54, 90, 74, 62, 88, 98, 50)):
             self.table.setColumnWidth(i, wdt)
+        self.table.sortByColumn(1, Qt.AscendingOrder)
         self.table.itemSelectionChanged.connect(self._on_select)
         self.table.itemChanged.connect(self._on_table_item_changed)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._table_menu)
         self.table.doubleClicked.connect(self._on_table_double_clicked)
         lay.addWidget(self.table, 1)
+        self.lbl_table_info = QLabel()
+        self.lbl_table_info.setObjectName("TableInfo")
+        lay.addWidget(self.lbl_table_info)
         return f
 
     # ------------------------------------------------------------- side panel
@@ -288,12 +307,10 @@ class MainWindow(QMainWindow):
             self.sec_dim_grp.addButton(btn)
             sdl.addWidget(btn)
         self.sec_dim_bar.setVisible(False)
-        self.pv_kind = QLabel("")
         th = QHBoxLayout()
         th.addWidget(self.pv_title)
         th.addStretch(1)
         th.addWidget(self.sec_dim_bar)
-        th.addWidget(self.pv_kind)
         lay.addLayout(th)
 
         self.preview = PartPreview()
@@ -386,6 +403,8 @@ class MainWindow(QMainWindow):
         self.lbl_ov_mark = QLabel(t("part.override_mark"))
         ov_form.addRow(self.lbl_ov_mark, mk_row)
 
+        for lbl in (self.lbl_ov_qty, self.lbl_ov_mat, self.lbl_ov_bd, self.lbl_ov_mark):
+            lbl.setFixedHeight(self.ov_mat.sizeHint().height())  # etiket ile kutu aynı hizada
         ov_lay.addLayout(ov_form)
         lay.addWidget(self.ov_card)
 
@@ -741,13 +760,19 @@ class MainWindow(QMainWindow):
         self.btn_fmt_dxf = QPushButton("DXF")
         self.btn_fmt_nc1 = QPushButton("NC1")
         self.btn_fmt_both = QPushButton("DXF + NC1")
-        for btn, fm in ((self.btn_fmt_dxf, "DXF"), (self.btn_fmt_nc1, "NC1"), (self.btn_fmt_both, "BOTH")):
+        seg = QHBoxLayout()
+        seg.setSpacing(0)
+        row.addLayout(seg)
+        for btn, fm, pos in (
+            (self.btn_fmt_dxf, "DXF", "first"), (self.btn_fmt_nc1, "NC1", "mid"), (self.btn_fmt_both, "BOTH", "last"),
+        ):
             btn.setObjectName("SegBtn")
+            btn.setProperty("seg", pos)
             btn.setCheckable(True)
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _=False, f=fm: self._set_output_format(f))
             self.fmt_btn_grp.addButton(btn)
-            row.addWidget(btn)
+            seg.addWidget(btn)
         row.addSpacing(10)
 
         self.out_edit = QLineEdit()
@@ -807,7 +832,11 @@ class MainWindow(QMainWindow):
         self.src_edit.setPlaceholderText(t("header.source_placeholder", lang))
         self.btn_src_browse.setText(t("header.browse", lang))
         self.btn_empty.setText(t("header.browse", lang))
-        self.btn_src_refresh.setToolTip(t("header.refresh", lang))
+        self.btn_src_refresh.setToolTip(f"{t('header.refresh', lang)} (F5)")
+        self.btn_src_browse.setToolTip("Ctrl+O")
+        self.search.setToolTip("Ctrl+F")
+        self.btn_convert.setToolTip("Ctrl+Enter")
+        self.preview.setToolTip(t("pv.zoom_tip", lang))
         self.btn_src_open.setToolTip(t("header.open_folder", lang))
         self.btn_qty.setText(t("qty.btn", lang))
         self.btn_qty.setToolTip(t("qty.tip", lang))
@@ -1085,7 +1114,10 @@ class MainWindow(QMainWindow):
         src = self.s.last_source_dir
         ovs = dict(self.s.overrides)
         lang = self.s.language
-        self.s = core.Settings(last_source_dir=src, overrides=ovs, language=lang)
+        self.s = core.Settings(
+            last_source_dir=src, overrides=ovs, language=lang,
+            window_geometry=self.s.window_geometry, split_sizes=self.s.split_sizes,
+        )
         self._loading = True
         self._apply_settings_to_ui()
         self._retranslate_ui()
@@ -1409,12 +1441,6 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(True)
         self.progress.setMaximum(len(todo))
 
-        fmt_names = {
-            "DXF": t("dlg.fmt_detail", lang, fmt="DXF R2000", cut=self.s.dxf_cut_layer, mark=self.s.dxf_mark_layer),
-            "BOTH": t("dlg.fmt_detail", lang, fmt="NC1 + DXF", cut=self.s.dxf_cut_layer, mark=self.s.dxf_mark_layer),
-            "NC1": "NC1 (DSTV)",
-        }
-
         def _on_progress(idx, _total, part_res, targets, exc):
             self.written[part_res.path] = targets if exc is None else "HATA"
             self.progress.setValue(idx)
@@ -1434,27 +1460,19 @@ class MainWindow(QMainWindow):
 
         counts = report.counts
         open_folder = out_dir or src_dir
-        out_notes: list[str] = []
-        if out_dir and fmt == "BOTH":
-            out_notes.append(t("dlg.note_both", lang))
-        if fmt in ("DXF", "BOTH") and self.s.dxf_group_by_thickness:
-            out_notes.append(t("dlg.note_group", lang, bent=t("out.folder_bent", lang)))
-        shown_out = f"{out_dir}  ({', '.join(out_notes)})" if (out_dir and out_notes) else out_dir
         dlg = ConvertSummaryDialog(
             self,
             ok=report.ok,
-            err=report.err,
+            errors=[f"{os.path.basename(p)}: {msg}" for p, msg in report.errors.items()],
             plate_cnt=counts[core.KIND_PLATE],
             bent_cnt=counts[core.KIND_BENT],
             manual_cnt=counts[core.KIND_MANUAL],
             skip_cnt=counts[core.KIND_SKIP],
-            out_dir=shown_out,
+            out_dir=out_dir,
             backup=self.s.backup and fmt in ("NC1", "BOTH"),
-            fmt_label=fmt_names[fmt],
             csv_path=report.csv_path,
             pdf_path=report.pdf_path,
             pdf_pages=report.pdf_pages,
-            paper=core.resolve_standard(self.s.drawing_standard, lang).paper_size,
             overview_path=report.overview_path,
         )
         dlg.exec()
@@ -1482,20 +1500,22 @@ class MainWindow(QMainWindow):
             color = KIND_COLORS[r.kind]
             kind_txt = t(f"kind.{r.kind}", self.s.language)
             status = self.written.get(r.path)
+            badge = True
             if status == "HATA":
                 st_txt, st_col, st_tip = "✗", C["error"], t("tip.write_error", self.s.language)
             elif status:
                 st_txt, st_col, st_tip = "✓", C["ok"], t("tip.written", self.s.language)
             elif r.warnings:
-                st_txt, st_col, st_tip = "⚠", C["warn"], r.warnings[0]
+                st_txt, st_col, st_tip = "!", C["warn"], r.warnings[0]
             elif not r.override.is_default():
                 st_txt, st_col, st_tip = "✎", C["accent"], t("tip.override", self.s.language)
             else:
-                st_txt, st_col, st_tip = "●", color, t("tip.ready", self.s.language)
+                st_txt, st_col, st_tip = "", color, t("tip.ready", self.s.language)
+                badge = False
 
-            it0 = QTableWidgetItem(st_txt)
-            it0.setForeground(QColor(st_col))
-            it0.setTextAlignment(Qt.AlignCenter)
+            it0 = NumItem("", " ✎✓!✗".index(st_txt or " "))
+            it0.setData(THUMB_ROLE, (preview_geometry(r), color))
+            it0.setData(BADGE_ROLE, (st_txt, st_col) if badge else None)
             it0.setData(Qt.UserRole, row)
             it0.setToolTip(st_tip)
             qty_num = core.parse_qty_int(r.qty, default=0)
@@ -1514,7 +1534,7 @@ class MainWindow(QMainWindow):
 
             cells = [
                 it0,
-                QTableWidgetItem(r.piece or r.filename),
+                PieceItem(r.piece or r.filename),
                 QTableWidgetItem(kind_txt),
                 NumItem(core.fmt_thk(r.thickness) if r.thickness else "", r.thickness),
                 NumItem(r.size_text, r.length * r.width),
@@ -1592,6 +1612,7 @@ class MainWindow(QMainWindow):
                     self.table.selectRow(row)
                     break
         self.table.blockSignals(False)
+        self._update_table_info()
         self._show_preview(self._selected_results())
 
     @staticmethod
@@ -1621,6 +1642,23 @@ class MainWindow(QMainWindow):
                 kind_ok = r.kind == self.filter_kind
             text_ok = not q or q in r.filename.lower() or q in r.piece.lower() or q in r.profile.lower()
             self.table.setRowHidden(row, not (kind_ok and text_ok))
+        self._update_table_info()
+
+    def _update_table_info(self):
+        """Tablonun altındaki toplam: birden çok parça seçiliyse seçilenler, değilse görünenler."""
+        lang = self.s.language
+        visible = [
+            self.results[self.table.item(row, 0).data(Qt.UserRole)]
+            for row in range(self.table.rowCount()) if not self.table.isRowHidden(row)
+        ]
+        paths = {r.path for r in self._selected_results()}
+        sel = [r for r in visible if r.path in paths]
+        shown = sel if len(sel) > 1 else visible
+        todo = [r for r in shown if r.kind in (core.KIND_PLATE, core.KIND_BENT)]
+        total = sum(core.parse_qty_int(r.qty, default=0) for r in todo)
+        self.lbl_table_info.setText(
+            t("table.sum_sel" if len(sel) > 1 else "table.sum", lang, n=len(todo), qty=total)
+        )
 
     def _selected_results(self) -> list[core.PartResult]:
         rows = self.table.selectionModel().selectedRows() if self.table.selectionModel() else []
@@ -1636,6 +1674,7 @@ class MainWindow(QMainWindow):
         return sel[0] if sel else None
 
     def _on_select(self):
+        self._update_table_info()
         self._show_preview(self._selected_results())
 
     def _show_preview(self, sel: list[core.PartResult]):
@@ -1643,7 +1682,6 @@ class MainWindow(QMainWindow):
             self.preview.set_part(None)
             self.pv_title.setText("")
             self.sec_dim_bar.setVisible(False)
-            self.pv_kind.setVisible(False)
             self.pv_details.setVisible(False)
             self._populate_override_card([])
             return
@@ -1656,17 +1694,10 @@ class MainWindow(QMainWindow):
         self.btn_sec_outer.setChecked(dim_mode != "INNER")
         self.btn_sec_inner.setChecked(dim_mode == "INNER")
         self.preview.set_part(r, vector_preview=vec_pv, dim_mode=dim_mode, lang=lang)
-        kind_txt = t(f"kind.{r.kind}", lang)
-        color = KIND_COLORS[r.kind]
         title = f"{r.piece or r.filename}  ·  {r.profile}" if r.profile else r.piece or r.filename
         if len(sel) > 1:
             title = f"{title}  {t('part.more_parts', lang, n=len(sel) - 1)}"
         self.pv_title.setText(title)
-        self.pv_kind.setVisible(True)
-        self.pv_kind.setText(kind_txt)
-        self.pv_kind.setStyleSheet(
-            f"color:{color}; border:1px solid {color}; border-radius:10px; padding:2px 10px; font-weight:600;"
-        )
 
         rows: list[tuple[str, str]] = []
         for w_txt in r.warnings:
@@ -1719,6 +1750,8 @@ class MainWindow(QMainWindow):
                     else f"{bi['bd']:g} mm  ({bi['bd_label']}, {bi['bd_source']})"
                 )
                 rows.append((t("part.det_bd", lang), bd_txt))
+        if self.preview.geo and self.preview.geo["holes"]:
+            rows.append((t("part.det_holes", lang), self._hole_text(self.preview.geo["holes"])))
         if r.mark_info:
             m_disp = (
                 r.mark_info.get("dxf_text") or r.mark_info["text"]
@@ -1740,6 +1773,42 @@ class MainWindow(QMainWindow):
         self.pv_details.setText(html)
         self.pv_details.setVisible(bool(rows))
         self._populate_override_card(sel)
+
+    @staticmethod
+    def _hole_text(holes) -> str:
+        """2 × Ø18 · 1 × Ø18×40 (oval: çap × toplam boy)."""
+        groups: dict[tuple[float, float], int] = {}
+        for h in holes:
+            ext = (h.ex ** 2 + h.ey ** 2) ** 0.5
+            key = (round(h.d, 2), round(h.d + ext, 1) if ext > 1e-6 else 0.0)
+            groups[key] = groups.get(key, 0) + 1
+        return " · ".join(
+            f"<b>{n} × Ø{d:g}{f'×{length:g}' if length else ''}</b>" for (d, length), n in sorted(groups.items())
+        )
+
+    def _show_general_values(self, sel: list[core.PartResult]):
+        """'Genel ayar' seçeneğinin yanında o parçada gerçekte uygulanan değeri yazar."""
+        lang = self.s.language
+
+        def common(vals):
+            vals = set(vals)
+            return vals.pop() if len(vals) == 1 else ""
+
+        use_dxf = self.s.output_format in ("DXF", "BOTH")
+        mark = t("part.general_off", lang) if not self.s.mark_enabled else common(
+            ((r.mark_info.get("dxf_text") if use_dxf else "") or r.mark_info["text"]) if r.mark_info else "" for r in sel
+        )
+        bd = common(f"{float(r.bend_info['bd']):g} mm" if r.bend_info and "bd" in r.bend_info else "" for r in sel)
+        for cb, data, key, val, is_general in (
+            (self.ov_mat, None, "part.override_mat_global",
+             common(r.material_new or r.material_old for r in sel), all(r.override.material is None for r in sel)),
+            (self.ov_mark_mode, "GLOBAL", "part.override_mark_global",
+             mark, all(r.override.mark_text is None for r in sel)),
+            (self.ov_bd_mode, "GLOBAL", "part.override_bd_global",
+             bd, all(r.override.bd_mm is None for r in sel)),
+        ):
+            txt = t(key, lang)
+            cb.setItemText(cb.findData(data), f"{txt}: {val}" if val and is_general else txt)
 
     # ------------------------------------------------------------- part overrides
     def _populate_override_card(self, sel: list[core.PartResult]):
@@ -1852,6 +1921,8 @@ class MainWindow(QMainWindow):
                 self.ov_mark_edit.setVisible(False)
 
             self.ov_reset.setEnabled(any(not o.is_default() for o in ovs))
+            self.ov_bd_spin.setVisible(self.ov_bd_mode.currentData() == "MANUAL")
+            self._show_general_values(sel)
         finally:
             self._loading_part = False
 
@@ -1913,6 +1984,7 @@ class MainWindow(QMainWindow):
             return
         manual = self.ov_bd_mode.currentData() == "MANUAL"
         self.ov_bd_spin.setEnabled(manual and self.ov_bd_mode.isEnabled())
+        self.ov_bd_spin.setVisible(manual)
         self._on_part_override_changed()
 
     def _on_part_mark_mode_changed(self):
@@ -1979,6 +2051,15 @@ class MainWindow(QMainWindow):
         self.s.save()
         self.analyze(keep_selection=True)
 
+    def _set_included(self, on: bool):
+        for r in self._selected_results():
+            ov = replace(r.override, include=on)
+            if on and ov.qty is not None and ov.qty <= 0:
+                ov = replace(ov, qty=None)
+            self.s.set_override(r.path, ov)
+        self.s.save()
+        self.analyze(keep_selection=True)
+
     def _reset_selected_overrides(self):
         sel = self._selected_results()
         if not sel:
@@ -1994,6 +2075,16 @@ class MainWindow(QMainWindow):
         if not r:
             return
         m = QMenu(self)
+        sel = self._selected_results()
+        off = [x for x in sel if not x.override.include or (x.override.qty is not None and x.override.qty <= 0)]
+        if any(x.kind in (core.KIND_PLATE, core.KIND_BENT) for x in sel):
+            m.addAction(QAction(t("menu.exclude", self.s.language), self, triggered=lambda: self._set_included(False)))
+        if off:
+            m.addAction(QAction(t("menu.include", self.s.language), self, triggered=lambda: self._set_included(True)))
+        if any(not x.override.is_default() for x in sel):
+            m.addAction(QAction(t("menu.reset", self.s.language), self, triggered=self._reset_selected_overrides))
+        if not m.isEmpty():
+            m.addSeparator()
         a1 = QAction(t("menu.open_source", self.s.language), self, triggered=lambda: self._open_selected(source=True))
         a2 = QAction(
             t("menu.show_source", self.s.language),
@@ -2062,6 +2153,9 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self._read_settings_from_ui()
+        self.s.window_geometry = bytes(self.saveGeometry().toBase64()).decode("ascii")
+        if self.results:
+            self.s.split_sizes = self.split.sizes()
         self.s.save()
         self.about_page.shutdown()
         super().closeEvent(e)

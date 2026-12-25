@@ -2,6 +2,18 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.6.0] - 2026-12-25
+
+### Arayüz
+- **Listede parça şekilleri:** Her satırın başında parçanın küçük şekli vardır; uyarı, özel ayar ve yazıldı işaretleri şeklin köşesinde görünür.
+- Poz numaraları doğal sırayla dizilir (PL/28, PL/29, PL/278).
+- Listenin altında parça sayısı ve toplam adet yazar; süzünce veya birden çok parça seçince ona göre değişir.
+- **Önizlemede yakınlaştırma:** Tekerlek yakınlaştırır, sürükleme kaydırır, çift tık sığdırır. Parçanın delikleri çap ve sayısıyla yazılır.
+- "Genel ayar" seçenekleri o parçada uygulanan malzemeyi, büküm düşümünü ve lazer yazısını da gösterir.
+- Sağ tık menüsünden seçili parçalar çıktıdan çıkarılabilir, geri alınabilir veya ayarları sıfırlanabilir.
+- Bilgi ve sonuç pencereleri sadeleşti; hata olursa hangi dosyada olduğu yazar, oluşan DXF / PDF / CSV dosyaları doğrudan açılır.
+- Pencere boyutu, konumu ve bölme oranı hatırlanır. Kısayollar: `F5` yenile, `Ctrl+O` klasör seç, `Ctrl+F` ara, `Ctrl+Enter` dönüştür.
+
 ## [1.5.0] - 2026-12-25
 
 ### Arayüz
