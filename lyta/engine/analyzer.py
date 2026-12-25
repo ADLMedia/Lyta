@@ -4,6 +4,7 @@ Lyta Engine — DSTV (.nc1) dosya ve klasör analizörü + önizleme geometri ç
 from __future__ import annotations
 
 import os
+import re
 
 from lyta.core.bending import parse_ka_blocks, process_ka_plate, unfold_l
 from lyta.core.config import Settings
@@ -41,6 +42,9 @@ from lyta.core.models import (
 )
 from lyta.core.utils import fmt_mm, format_bend_label, parse_qty_int
 from lyta.i18n import t
+
+L_PROFILE_RE = re.compile(r"L\s*\d")
+
 
 def analyze_file(path: str, s: Settings) -> PartResult:
     fname = os.path.basename(path)
@@ -90,7 +94,9 @@ def analyze_file(path: str, s: Settings) -> PartResult:
     if code == "B" and plate_prefix:
         ka_bends = parse_ka_blocks(nc)
         res.kind = KIND_BENT if ka_bends else KIND_PLATE
-    elif code == "L" and prof.startswith(("BL", "PL")):
+    elif code == "L" and (
+        prof.startswith(("BL", "PL")) or (s.convert_l and L_PROFILE_RE.match(prof))
+    ):
         if not s.unfold_l:
             res.note = t("status.unfold_off", lang)
             return res

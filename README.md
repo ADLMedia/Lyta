@@ -26,7 +26,7 @@ Standalone desktop application and headless Python engine that converts Tekla St
 - **Single-File Portable Executable (`Lyta.exe`):** Runs directly on Windows 10/11 (64-bit) without installation or Python. Uses a local `settings.json` beside `Lyta.exe` when present (USB-portable mode), otherwise `%APPDATA%\Lyta\settings.json`.
 - **Flat & Bent Plate Support:**
   - Automatically detects `PL` / `BL` (and optional `FL`) flat plates, normalizes profile names to `PL`, and maps steel/stainless/aluminum grades (`MS` / `SS` / `AL`, supporting EN/DIN and ASTM/AISI grades).
-  - Supports both Tekla `L`-profiles (`BLL...`) and Tekla pre-unfolded `KA`-block bent plates (including non-90° angles and multi-bend parts).
+  - Supports both Tekla `L`-profiles (`BLL...`, optional `L...`) and Tekla pre-unfolded `KA`-block bent plates (including non-90° angles and multi-bend parts).
 - **Flexible Bending Modes:**
   - **Automatic Bend Deduction:** DIN 6935, fixed K-factor, or thickness multiplier (`n × t`).
   - **Zero-Deduction Flat Pattern (`BD = 0 mm`):** Unfolds both `L` and `KA` bent plates to exact outer flange sum without shrinking.
@@ -102,6 +102,7 @@ print(f"Done: {report.ok} parts, overview DXF: {report.overview_path}")
 
 1. Download the latest **`Lyta.exe`** from [GitHub Releases](https://github.com/ADLMedia/Lyta/releases/latest).
 2. Double-click to run, select your Tekla DSTV (`.nc1`) folder, review previews and quantities, and click **Convert**.
+3. Optional: in **Settings › Tekla**, install the `-- Lyta_Adet.lyta` report to your Tekla versions. Running it in Tekla updates the part quantities in the open Lyta window.
 
 ## Run from Source, Test & Build
 

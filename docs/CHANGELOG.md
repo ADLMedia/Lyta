@@ -2,6 +2,17 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [1.3.0] - 2026-12-25
+
+### Yeni
+- **L profilleri:** `Genel` ayarlarına "L profillerini de BLL (bükümlü sac) olarak işle" seçeneği eklendi. Açıkken `L190*80*5` gibi parçalar `BLL` ile aynı açınımı alır. Varsayılan kapalıdır.
+- **Adet listesi:** `Ayarlar › Tekla` sekmesi (veya `Lyta.exe --install-tekla`) Tekla'ya `-- Lyta_Adet.lyta` raporunu ve `.lyta` dosya ilişkilendirmesini kurar; rapor çalıştırılınca açık Lyta penceresindeki adetler güncellenir. Tekla rapor çıktısı (`.lyta`, `.xsr`) seçilince veya pencereye bırakılınca yüklü parçaların adetleri poz numarasına göre güncellenir. Listede olmayan pozlar ve profili uyuşmayan parçalar bildirilir.
+- **Tekla sekmesi:** Kurulu Tekla sürümlerini (19.0 dahil) bulur; adet raporu her sürüme ayrı ayrı veya tek düğmeyle kurulur ve kaldırılır. Lyta.exe taşınırsa `.lyta` bağlantısı ilk açılışta yeni yerine göre düzelir.
+- **Hakkında sekmesi:** Program bilgisi ve GitHub üzerinden güncelleme denetimi. Denetim yalnızca düğmeye basınca yapılır.
+
+### Düzeltmeler
+- **Bükümlü parçada ters delikler:** L kesitli parçaların `u` kolundaki delikler büküm köşesi yerine kolun ucundan ölçülüyor, açınımda ve kesitte ters çıkıyordu. Artık iki kolda da büküm köşesinden ölçülür.
+
 ## [1.2.3] - 2026-12-22
 
 ### İngilizce ve Almanca Kullanım

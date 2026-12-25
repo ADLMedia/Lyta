@@ -23,6 +23,7 @@ from lyta import (
     Settings,
 )
 from lyta.core.section import compute_bent_3views_data
+from lyta.engine import analyze_file
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -533,6 +534,93 @@ class StandardsI18nAndHatchTests(unittest.TestCase):
             polys = list(doc_p.modelspace().query("LWPOLYLINE"))
             self.assertEqual(len(polys), 1)
             self.assertEqual(polys[0].dxf.layer, "CUT")
+
+
+class TestLProfileOption(unittest.TestCase):
+    def test_l_profile_matches_bll_when_enabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bll = pathlib.Path(tmp) / "bll.nc1"
+            ang = pathlib.Path(tmp) / "l.nc1"
+            bll.write_text(L_BENT_PLATE_NC1, encoding="utf-8")
+            ang.write_text(L_BENT_PLATE_NC1.replace("BLL8*80*120", "L120*80*8"), encoding="utf-8")
+            self.assertEqual(analyze_file(str(ang), Settings()).kind, "SKIP")
+            on = Settings(convert_l=True)
+            r_l, r_b = analyze_file(str(ang), on), analyze_file(str(bll), on)
+            self.assertEqual(r_l.kind, "BENT")
+            self.assertEqual(r_l.output_lines, r_b.output_lines)
+
+    def test_u_leg_holes_measured_from_heel_with_tekla_o_contour(self):
+        """Tekla: u konturu 'o', delikler 'u' bayraklı; iki kolda da Y topuktan ölçülür."""
+        nc = L_BENT_PLATE_NC1.replace("  u       0.00u ", "  u       0.00o ")
+        self.assertNotEqual(nc, L_BENT_PLATE_NC1)
+        with tempfile.TemporaryDirectory() as tmp:
+            p = pathlib.Path(tmp) / "u.nc1"
+            p.write_text(nc, encoding="utf-8")
+            info = analyze_file(str(p), Settings()).bend_info
+            self.assertEqual({h["s_heel"] for h in info["holes_3d"] if h["face"] == "u"}, {70.0})
+
+
+class TestQtyReport(unittest.TestCase):
+    def _read(self, text, marks):
+        from lyta.core.qty_report import read_qty_report
+        with tempfile.TemporaryDirectory() as tmp:
+            p = pathlib.Path(tmp) / "r.xsr"
+            p.write_bytes(text.encode("cp1254"))
+            return read_qty_report(str(p), marks)
+
+    def test_cut_list_sums_split_rows(self):
+        rep = self._read(
+            "KESİM           ADET      MAL. CİNSİ        (mm)\n"
+            "YPL/20             1      PL20*140          636\n"
+            "Toplam    1 parça        PL20*140 Kesilecek 636mm\n"
+            "YPL/20             1      PL20*140          635\n"
+            "YPL/16            27      L190*80*5         140\n", {"YPL/20", "YPL/16"})
+        self.assertEqual(rep.quantities, {"YPL/20": 2, "YPL/16": 27})
+
+    def test_lyta_report_counts_physical_parts(self):
+        rep = self._read(
+            "LYTA|1|END\nP|YPL/16   |L190*80*5  |END\nP|YPL/16   |L190*80*5  |END\n"
+            "P|YPL/17(?)|L200*80*5  |END\nP|X/1      |HEA100     |END\n", {"YPL/16", "YPL/17"})
+        self.assertEqual(rep.quantities, {"YPL/16": 2, "YPL/17": 1})
+        self.assertEqual(rep.stale, {"YPL/17"})
+
+    def test_tekla_part_list_and_assembly_list(self):
+        rep = self._read(
+            "PARTS LIST FOR CONTRACT NO:   1        Page: 1\n"
+            "    PartPos    Profile      No.   Material     Length\n"
+            "    PL/6      PL3*113       792   S235JR           53\n", {"PL/6"})
+        self.assertEqual(rep.quantities, {"PL/6": 792})
+        rep = self._read("    Assembly   Part        No.    Profile\n               PL/6       2       PL3\n", {"PL/6"})
+        self.assertEqual(rep.error, "assembly")
+
+
+class TestTeklaInstall(unittest.TestCase):
+    def test_finds_old_and_new_layouts_and_installs(self):
+        from lyta.tekla_install import TEMPLATE_NAME, find_tekla_versions
+        with tempfile.TemporaryDirectory() as tmp:
+            new, old = pathlib.Path(tmp) / "Trimble", pathlib.Path(tmp) / "Tekla"
+            (new / "2026.0/Environments/default/Steel/Detailing/ReportsAndTemplates").mkdir(parents=True)
+            (new / "2026.0/Environments/common/system").mkdir(parents=True)
+            (old / "19.0/Environments/default/system").mkdir(parents=True)
+            vers = find_tekla_versions([new, old])
+            self.assertEqual([(v.name, len(v.folders), v.state) for v in vers], [("2026.0", 1, "none"), ("19.0", 1, "none")])
+            for v in vers:
+                v.install()
+                self.assertEqual(v.state, "ok")
+            txt = (vers[1].folders[0] / TEMPLATE_NAME).read_text("ascii")
+            self.assertIn("version = 3.21;", txt)
+            self.assertNotIn("outputencoding", txt)
+            self.assertNotIn("usepagebreaks", txt)
+            (vers[0].folders[0] / TEMPLATE_NAME).write_text("x")
+            self.assertEqual(vers[0].state, "old")
+            vers[0].remove()
+            self.assertEqual(vers[0].state, "none")
+
+    def test_version_compare(self):
+        from lyta.core.updater import is_newer
+        self.assertTrue(is_newer("v1.10.0", "1.9.9"))
+        self.assertFalse(is_newer("1.2.3", "1.2.3"))
+        self.assertFalse(is_newer("", "1.2.3"))
 
 
 if __name__ == "__main__":
