@@ -532,4 +532,7 @@ STRINGS: dict[str, str] = {
     "ab.downloading": "Downloading: {p}%",
     "ab.up_error": "Update failed; the current version is still in place. You can download it from the release page.\n({err})",
     "cmp.not_needed": "Already cut in the old revision, not needed again",
+    "set.recalc_ka": "Use this calculation for parts unfolded by Tekla too",
+    "set.recalc_ka_note": "When off (recommended), these parts keep the size in the Tekla NC1 file. Turning it on changes the cut size.",
+    "core.warn_ka_fixed": "Bend lines are not parallel, deduction not changed: the Tekla flat pattern is used",
 }

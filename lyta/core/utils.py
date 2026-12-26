@@ -34,9 +34,10 @@ def sanitize_mark_text(text: str) -> str:
 
 
 def fmt_mm(val: float) -> str:
-    """Operatör / föy gösterimi için uzunluğu yarım-yukarı kuralıyla tam mm'ye yuvarlar."""
-    n = int(math.floor(val + 0.5)) if val >= 0 else -int(math.floor(-val + 0.5))
-    return f"{n}"
+    """Uzunluğu 0,1 mm hassasiyetle yazar; tam sayıysa ondalıksız (74.84 -> 74.8, 190.0 -> 190)."""
+    n = math.floor(abs(val) * 10.0 + 0.5 + 1e-9)
+    txt = f"{n // 10}" if n % 10 == 0 else f"{n // 10}.{n % 10}"
+    return f"-{txt}" if val < 0 and n else txt
 
 
 def fmt_thk(val: float) -> str:

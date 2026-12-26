@@ -844,5 +844,73 @@ class RevisionTests(unittest.TestCase):
             updater.download_update("9.0.0/../x", str(exe) + ".new")
 
 
+
+class TeklaBendTests(unittest.TestCase):
+    """Tekla'nın açtığı (KA) parçalar: 140 × 60 dış ölçülü, 6 mm, iç radyüs 6."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = pathlib.Path(tmp.name) / "K.nc1"
+        self._write(90.0, 135.07, 190.14, 6.0)
+
+    def _write(self, angle: float, x: float, length: float, radius: float) -> None:
+        txt = _plate("K", 1, 6, _rect(length, 110), [(30, 25, 17.5)])
+        ka = f"KA\n{x:11.2f}{0:10.2f}{x:11.2f}{110:11.2f}{angle:11.2f}{radius:11.2f}\nEN\n"
+        self.path.write_text(txt.replace("EN\n", ka))
+
+    def _legs(self, s: Settings) -> tuple[list[float], float]:
+        from lyta.core.section import compute_bend_section_data
+        res = analyze_file(str(self.path), s)
+        segs = compute_bend_section_data(res)["section_1to1"]["segments"]
+        return [g["outer_length"] for g in segs], res.length
+
+    def test_outer_dimensions_survive_every_deduction_mode(self) -> None:
+        manual = Settings()
+        manual.set_override(str(self.path), PartOverride(bd_mm=5.0))
+        for s, flat in (
+            (Settings(), 190.14),
+            (Settings(apply_bend_deduction=False), 200.0),
+            (Settings(recalc_ka=True), 188.49),
+            (Settings(recalc_ka=True, bend_method="TFACTOR", t_factor=2.0), 188.0),
+            (manual, 195.0),
+        ):
+            legs, length = self._legs(s)
+            self.assertAlmostEqual(length, flat, delta=0.03)
+            self.assertAlmostEqual(legs[0], 140.0, delta=0.03)
+            self.assertAlmostEqual(legs[1], 60.0, delta=0.03)
+
+    def test_sharp_fold_follows_centre_line(self) -> None:
+        self._write(-90.0, 137.0, 194.0, 0.0)
+        legs, length = self._legs(Settings())
+        self.assertEqual((legs, length), ([140.0, 60.0], 194.0))
+
+    def test_rounded_section_area(self) -> None:
+        import math
+        from lyta.core.section import compute_bend_section_data, compute_section_solid_quads
+        from lyta.core.shape import ring_area
+        g = compute_bend_section_data(analyze_file(str(self.path), Settings()))["section_1to1"]
+        area = ring_area([(x, y, 0.0) for x, y in g["outline"]])
+        exact = 6.0 * (128.0 + 48.0) + math.pi / 4.0 * (12.0**2 - 6.0**2)
+        self.assertAlmostEqual(area, exact, delta=0.01 * exact)
+        quads = sum(ring_area([(x, y, 0.0) for x, y in q]) for q in compute_section_solid_quads({**g, "sec_holes": []}))
+        self.assertAlmostEqual(quads, area, places=2)
+
+    def test_dxf_text_is_readable(self) -> None:
+        from lyta.exporters import export_dxf
+        s = Settings(language="tr")
+        out = str(self.path) + ".dxf"
+        export_dxf(analyze_file(str(self.path), s), s, out)
+        raw = pathlib.Path(out).read_bytes()
+        self.assertNotIn(b"\\U+", raw)
+        self.assertIn("KESİT A-A".encode("cp1254"), raw)
+        self.assertIn(b"ANSI_1254", raw)
+
+    def test_fmt_mm(self) -> None:
+        from lyta.core.utils import fmt_mm
+        self.assertEqual([fmt_mm(v) for v in (17.5, 74.84, 190.0, 8.02, 0.05, -0.01, -2.25)],
+                         ["17.5", "74.8", "190", "8", "0.1", "0", "-2.3"])
+
+
 if __name__ == "__main__":
     unittest.main()

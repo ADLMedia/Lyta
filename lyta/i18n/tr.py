@@ -532,4 +532,7 @@ STRINGS: dict[str, str] = {
     "ab.downloading": "İndiriliyor: %{p}",
     "ab.up_error": "Güncellenemedi, eski sürüm yerinde duruyor. İndirme sayfasından elle alabilirsiniz.\n({err})",
     "cmp.not_needed": "Eski revizyonda kesildi, yeniden kesilmeyecek",
+    "set.recalc_ka": "Tekla'nın açtığı parçalarda da bu hesabı kullan",
+    "set.recalc_ka_note": "Kapalıyken (önerilen) bu parçaların boyu Tekla'nın NC1 dosyasındaki gibi kalır. Değişirse kesim boyu da değişir.",
+    "core.warn_ka_fixed": "Büküm çizgileri paralel değil, düşüm değiştirilemedi: Tekla açınımı kullanılıyor",
 }

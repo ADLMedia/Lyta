@@ -47,6 +47,7 @@ Tüm veri modelleri, DSTV ayrıştırma, büküm matematiği, 3B kesit projeksiy
 | `lyta/core/models.py` | Temel veri yapıları | `KIND_PLATE`, `KIND_BENT`, `KIND_MANUAL`, `KIND_SKIP`, `KIND_ERROR`, `Hole`, `BendLine`, `PartResult`, `ConversionReport` |
 | `lyta/core/dstv.py` | DSTV (`.nc1`) okuyucu, blok ayrıştırıcı, malzeme eşleyici | `Nc1`, `read_text`, `map_material`, `parse_data_line`, `parse_contours`, `parse_contours_with_bulge`, `extract_plate_geometry`, `list_nc1` |
 | `lyta/core/marking.py` | Tek çizgili vektör font (`STICK_FONT`), markalama yerleşimi, `SI` bloğu | `STICK_FONT`, `build_mark_text`, `build_vector_text_strokes`, `place_mark_text`, `place_bend_angle_marks`, `inject_si_block`, `sanitize_dxf_text` |
+| `lyta/core/bending.py` (KA) | Tekla açınımının düşüm payı, seçili yönteme çevirme | `ka_half_deduction`, `process_ka_plate` |
 | `lyta/core/shape.py` | Yaylar dahil kesin şekil: alan, kesim boyu, iki şeklin aynılığı (dönme/aynalama), üst üste oturtma | `extract_shape`, `Shape`, `same_shape`, `best_overlay`, `flatten` |
 | `lyta/core/compare.py` | Revizyon karşılaştırma ve "yalnız farkları kes" durumu | `compare_revisions`, `CompareItem`, `suggest_previous`, `apply_delta`, `clear_delta`, `folder_stamp` |
 | `lyta/core/checks.py` | Kesim öncesi delik kontrolleri | `cut_warnings` |

@@ -2,6 +2,23 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [2.1.0] - 2026-12-26
+
+### Büküm hesabı
+- **Bükülmüş dış ölçüler düzeltildi:** Tekla'nın açtığı ve iç radyüsü olan parçalarda föydeki ve DXF kesitindeki kol boyları birkaç mm kısa yazılıyordu (6 mm sacda 140×60 yerine 138×58). Artık Tekla'nın nötr eksen hesabı radyüsle birlikte dikkate alınır. Varsayılan ayarda kesim boyları değişmedi.
+- "Açınım, düşümsüz" ayarı bu parçalarda artık gerçek dış ölçülerin toplamını verir.
+- **Yeni ayar:** "Tekla'nın açtığı parçalarda da bu hesabı kullan". Açılırsa bu parçaların düşümü de seçili yöntemle (DIN 6935, K-faktörü, sabit düşüm) hesaplanır. Varsayılan kapalıdır.
+- Elle girilen büküm düşümü bu parçalarda da uygulanır; önceden yalnız 0 değeri işe yarıyordu.
+- Büküm çizgileri paralel olmadığı için düşüm değiştirilemeyen parça uyarıyla gösterilir.
+
+### Gösterim
+- Kesitte büküm köşeleri gerçek iç ve dış radyüsle çizilir.
+- Ölçüler her yerde 0,1 mm hassasiyetle yazılır; Ø17,5 delik artık Ø18 görünmez.
+- DXF yazılarında Türkçe harfler bazı programlarda `\U+0130` gibi kodlarla görünüyordu, düzeltildi.
+- DXF'teki büküm notları deliklerin üstüne yazılmaz.
+- Silindirik (8'den çok bükümlü) saclarda föy ve DXF sadeleşti: çizimde büküm numaraları, ayrıntılar tabloda.
+- Listedeki ebat, kesilecek konturdan ölçülür; NC1 başlığındaki boy farklıysa yanıltmaz.
+
 ## [2.0.0] - 2026-12-25
 
 ### Revizyon karşılaştırma

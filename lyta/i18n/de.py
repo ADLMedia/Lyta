@@ -532,4 +532,7 @@ STRINGS: dict[str, str] = {
     "ab.downloading": "Wird geladen: {p} %",
     "ab.up_error": "Aktualisierung fehlgeschlagen, die bisherige Version bleibt erhalten. Download über die Release-Seite möglich.\n({err})",
     "cmp.not_needed": "In der alten Revision bereits geschnitten",
+    "set.recalc_ka": "Auch für von Tekla abgewickelte Teile verwenden",
+    "set.recalc_ka_note": "Aus (empfohlen): Diese Teile behalten das Maß aus der Tekla-NC1-Datei. Eingeschaltet ändert sich das Zuschnittmaß.",
+    "core.warn_ka_fixed": "Biegelinien nicht parallel, Abzug nicht geändert: Tekla-Abwicklung wird verwendet",
 }

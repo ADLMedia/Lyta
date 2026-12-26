@@ -9,6 +9,30 @@ from lyta.core.dstv import extract_plate_geometry
 from lyta.core.models import BendLine, Hole, PartResult
 from lyta.core.utils import fmt_mm, format_angle_val
 
+MANY_BENDS = 8      # bundan çok bükümde (silindirik sac) çizimde yalnız büküm numarası yazılır
+
+
+def _corner_arc(p_prev, p, p_next, r: float) -> list[tuple[float, float]]:
+    """Köşeyi r yarıçaplı yayla yuvarlar; ortadaki nokta yayın ortasıdır. Kol yaya yetmiyorsa köşe keskin kalır."""
+    ax, ay, bx, by = p_prev[0] - p[0], p_prev[1] - p[1], p_next[0] - p[0], p_next[1] - p[1]
+    la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+    if r <= 0 or la < 1e-6 or lb < 1e-6:
+        return [p]
+    ax, ay, bx, by = ax / la, ay / la, bx / lb, by / lb
+    turn = math.atan2(-ax * by + ay * bx, -ax * bx - ay * by)      # işaretli bükme açısı
+    tan_len = r * math.tan(abs(turn) / 2.0)
+    if abs(turn) < 1e-4 or tan_len > min(la, lb) * 0.999:
+        return [p]
+    side = math.copysign(1.0, turn)
+    t0 = (p[0] + ax * tan_len, p[1] + ay * tan_len)
+    cx, cy = t0[0] + side * ay * r, t0[1] - side * ax * r
+    st = math.atan2(t0[1] - cy, t0[0] - cx)
+    n = 2 * max(1, math.ceil(abs(math.degrees(turn)) / 15.0))
+    return [
+        (round(cx + r * math.cos(st + turn * i / n), 4), round(cy + r * math.sin(st + turn * i / n), 4))
+        for i in range(n + 1)
+    ]
+
 def _scan_poly_span_x(poly: list[tuple[float, float]], y_q: float, fallback: tuple[float, float]) -> tuple[float, float]:
     """Kapalı dış konturun y = y_q yatay doğrusundaki (min_x, max_x) kesim aralığını döner."""
     hits: list[float] = []
@@ -160,17 +184,16 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
     if bi.get("source") == "L" and bi.get("leg_u") and bi.get("leg_v"):
         sh0 = ht_true * math.tan(math.radians(abs(sorted_bends[0].angle)) / 2.0)
         center_lens = [max(4.0, float(bi["leg_u"]) - sh0), max(4.0, float(bi["leg_v"]) - sh0)]
-    elif bi.get("source") == "KA" and bi.get("ka_expanded"):
-        m_p = len(primary_chain["segments"])
-        center_lens = []
-        for k, sv in enumerate(primary_chain["segments"]):
-            ang_L = sorted_bends[k - 1].angle if k > 0 else None
-            ang_R = sorted_bends[k].angle if k < m_p - 1 else None
-            dL = ht_true * math.tan(math.radians(abs(ang_L)) / 2.0) if ang_L is not None else 0.0
-            dR = ht_true * math.tan(math.radians(abs(ang_R)) / 2.0) if ang_R is not None else 0.0
-            center_lens.append(max(4.0, float(sv) - dL - dR))
     else:
-        center_lens = [max(4.0, float(sv)) for sv in primary_chain["segments"]]
+        # Kol dış boyu = açınımdaki boy + iki ucundaki düşüm payı; merkez çizgisi köşede t/2·tan(a/2) kısadır
+        ends = [
+            hb - ht_true * math.tan(math.radians(min(abs(b.angle), 170.0)) / 2.0)
+            for hb, b in zip(bi.get("half_bds") or [0.0] * len(sorted_bends), sorted_bends)
+        ]
+        center_lens = [
+            max(4.0, float(sv) + sum(ends[max(0, k - 1):k + 1]))
+            for k, sv in enumerate(primary_chain["segments"])
+        ]
 
     nodes_raw: list[tuple[float, float]] = [(0.0, 0.0)]
     seg_angles: list[float] = []
@@ -289,7 +312,33 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
             round(p_t0[0] + (p_t1[0] - p_t0[0]) * anchor_frac, 4),
             round(p_t0[1] + (p_t1[1] - p_t0[1]) * anchor_frac, 4),
         )
+        # Gerçek radyüslü kenar: bükümün iç yüzünde r, dış yüzünde r + t
+        top_arcs, bot_arcs = [], []
+        for k, b in enumerate(sorted_bends):
+            r_in = b.radius
+            r_top, r_bot = (r_in, r_in + 2.0 * ht_use) if b.angle >= 0 else (r_in + 2.0 * ht_use, r_in)
+            ta = _corner_arc(*top_s[k:k + 3], r_top if r_in > 0 else 0.0)
+            ba = _corner_arc(*bot_s[k:k + 3], r_bot if r_in > 0 else 0.0)
+            if len(ta) == 1 or len(ba) == 1:
+                ta, ba = [top_s[k + 1]], [bot_s[k + 1]]
+            top_arcs.append(ta)
+            bot_arcs.append(ba)
+        # Kısa kolda iki yay üst üste binerse ikisi de keskin bırakılır
+        for k in range(1, len(sorted_bends)):
+            for face, arcs in ((top_s, top_arcs), (bot_s, bot_arcs)):
+                (x0_a, y0_a), (x1_a, y1_a) = face[k], face[k + 1]
+                need = math.dist(face[k], arcs[k - 1][-1]) + math.dist(face[k + 1], arcs[k][0])
+                if need > math.hypot(x1_a - x0_a, y1_a - y0_a) + 0.6:
+                    top_arcs[k - 1], bot_arcs[k - 1] = [top_s[k]], [bot_s[k]]
+                    top_arcs[k], bot_arcs[k] = [top_s[k + 1]], [bot_s[k + 1]]
+        outline = [top_s[0], *(q for arc in top_arcs for q in arc), top_s[-1]]
+        outline += [bot_s[-1], *(q for arc in reversed(bot_arcs) for q in reversed(arc)), bot_s[0]]
+
         return {
+            "outline": outline,
+            "top_arcs": top_arcs,
+            "bot_arcs": bot_arcs,
+            "many": len(sorted_bends) > MANY_BENDS,
             "nodes": nodes,
             "top_s": top_s,
             "bot_s": bot_s,
@@ -382,7 +431,7 @@ def _compute_section_holes_3d(res: PartResult, sec: dict) -> dict:
             })
     else:
         _, _, raw_holes = extract_plate_geometry(res.output_lines or [])
-        ka_exp = bool(bi.get("ka_expanded"))
+        half_bds = bi.get("half_bds") or []
         bends_raw = sorted(
             (bi.get("bends") or []),
             key=lambda b: ((b.x1 + b.x2) / 2.0 if axis == "X" else (b.y1 + b.y2) / 2.0),
@@ -404,11 +453,11 @@ def _compute_section_holes_3d(res: PartResult, sec: dict) -> dict:
                     k = j + 1
             k = max(0, min(k, m_seg - 1))
             dL = (
-                ht_true * math.tan(math.radians(abs(bends_raw[k - 1].angle)) / 2.0)
-                if (ka_exp and k > 0 and k - 1 < len(bends_raw))
+                half_bds[k - 1] - ht_true * math.tan(math.radians(min(abs(bends_raw[k - 1].angle), 170.0)) / 2.0)
+                if 0 < k <= len(half_bds)
                 else 0.0
             )
-            s1 = (s_start - seg_bounds[k]) - dL
+            s1 = (s_start - seg_bounds[k]) + dL
             s2 = s1 + ds
             holes_out.append({
                 "seg": k,
@@ -509,6 +558,25 @@ def compute_section_solid_quads(sec_g: dict) -> list[list[tuple[float, float]]]:
         if sh.get("is_cut"):
             cut_by_seg.setdefault(int(sh["seg"]), []).append((float(sh["s_lo"]), float(sh["s_hi"])))
 
+    top_arcs, bot_arcs = sec_g.get("top_arcs") or [], sec_g.get("bot_arcs") or []
+
+    def _rounded(quad: list, k: int) -> list:
+        """Kolun köşe noktalarını, köşe yayının bu kola düşen yarısıyla değiştirir."""
+        out: list[tuple[float, float]] = []
+        for q in quad:
+            for face, arcs, rev in ((bot_s, bot_arcs, False), (top_s, top_arcs, True)):
+                if k > 0 and k - 1 < len(arcs) and q == face[k]:
+                    half = arcs[k - 1][len(arcs[k - 1]) // 2:]
+                elif k < len(arcs) and q == face[k + 1]:
+                    half = arcs[k][:len(arcs[k]) // 2 + 1]
+                else:
+                    continue
+                out += reversed(half) if rev else half
+                break
+            else:
+                out.append(q)
+        return out
+
     quads: list[list[tuple[float, float]]] = []
     for k in range(m_seg):
         ax, ay = nodes[k]
@@ -519,7 +587,7 @@ def compute_section_solid_quads(sec_g: dict) -> list[list[tuple[float, float]]]:
 
         raw_cuts = sorted(cut_by_seg.get(k, []))
         if not raw_cuts:
-            quads.append([bot_s[k], bot_s[k + 1], top_s[k + 1], top_s[k]])
+            quads.append(_rounded([bot_s[k], bot_s[k + 1], top_s[k + 1], top_s[k]], k))
             continue
 
         # Kesilen delik aralıklarını birleştir
@@ -545,7 +613,7 @@ def compute_section_solid_quads(sec_g: dict) -> list[list[tuple[float, float]]]:
                 clamped.append((c_lo, c_hi))
 
         if not clamped:
-            quads.append([bot_s[k], bot_s[k + 1], top_s[k + 1], top_s[k]])
+            quads.append(_rounded([bot_s[k], bot_s[k + 1], top_s[k + 1], top_s[k]], k))
             continue
 
         ht_top = abs((top_s[k][0] - ax) * nx + (top_s[k][1] - ay) * ny)
@@ -564,13 +632,13 @@ def compute_section_solid_quads(sec_g: dict) -> list[list[tuple[float, float]]]:
             if math.hypot(lo_bot[0] - cur_bot[0], lo_bot[1] - cur_bot[1]) > 0.2 or math.hypot(
                 lo_top[0] - cur_top[0], lo_top[1] - cur_top[1]
             ) > 0.2:
-                quads.append([cur_bot, lo_bot, lo_top, cur_top])
+                quads.append(_rounded([cur_bot, lo_bot, lo_top, cur_top], k))
             cur_bot, cur_top = _pt_bot(c_hi), _pt_top(c_hi)
 
         if math.hypot(bot_s[k + 1][0] - cur_bot[0], bot_s[k + 1][1] - cur_bot[1]) > 0.2 or math.hypot(
             top_s[k + 1][0] - cur_top[0], top_s[k + 1][1] - cur_top[1]
         ) > 0.2:
-            quads.append([cur_bot, bot_s[k + 1], top_s[k + 1], cur_top])
+            quads.append(_rounded([cur_bot, bot_s[k + 1], top_s[k + 1], cur_top], k))
 
     return quads
 

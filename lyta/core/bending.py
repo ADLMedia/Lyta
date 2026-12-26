@@ -78,6 +78,27 @@ def bend_deduction(t: float, r_file: float, s: Settings) -> tuple[float, str]:
     bd, _, _, label = bend_params(t, r_file, s)
     return bd, label
 
+def ka_half_deduction(t: float, angle: float, r: float) -> float:
+    """Tekla'nın kendi açınımında bir büküm çizgisinin iki yanından eksilen boy (dış ölçü - açınım, tek taraf).
+
+    Tekla nötr ekseni sacın ortasında kabul eder: köşe keskinse eksen köşeye kadar düz gider,
+    KA satırında iç radyüs varsa eksen o yayı izler.
+    """
+    a = math.radians(min(abs(angle), 170.0))
+    if r <= 0:
+        return t / 2.0 * math.tan(a / 2.0)
+    return (r + t) * math.tan(a / 2.0) - a / 2.0 * (r + t / 2.0)
+
+
+def _method_deduction(t: float, angle: float, r: float, s: Settings) -> float:
+    """Seçili yöntemle, verilen açıdaki bir bükümün toplam düşümü (dış ölçüler köşe kesişimine göre)."""
+    a = math.radians(min(abs(angle), 170.0))
+    if s.bend_method == "TFACTOR":
+        return s.t_factor * t * math.tan(a / 2.0)
+    k = s.k_factor if s.bend_method == "KFACTOR" else din6935_k(r, t)
+    return 2.0 * (r + t) * math.tan(a / 2.0) - a * (r + k * t)
+
+
 def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list[str] | None, dict | None, str]:
     """
     L bükümlü plakayı tek parça düz sac ('B') açınımına çevirir.
@@ -303,10 +324,8 @@ def process_ka_plate(
     eol = nc.eol
 
     if ov.bd_mm is not None:
-        no_bd = abs(float(ov.bd_mm)) < 1e-6
         bd_source = tr("core.src_part", lang)
     else:
-        no_bd = not s.apply_bend_deduction
         bd_source = tr("core.src_global", lang)
 
     b0 = ka_bends[0]
@@ -318,15 +337,40 @@ def process_ka_plate(
         sorted_raw = sorted(ka_bends, key=lambda b: (b.y1 + b.y2) / 2.0)
         b_coords_raw = [(b.y1 + b.y2) / 2.0 for b in sorted_raw]
 
-    ht = t / 2.0 if t > 0 else 0.0
-    sh_list = [ht * math.tan(math.radians(abs(b.angle)) / 2.0) for b in sorted_raw]
-    bd_auto = round(sum(2.0 * sh for sh in sh_list), 2)
+    # Tekla'nın düştüğü pay ile istenen pay arasındaki fark, her büküm çizgisinin iki yanına eşit dağıtılır
+    tekla_bd = [2.0 * ka_half_deduction(t, b.angle, b.radius) for b in sorted_raw]
+    bd_auto = round(sum(tekla_bd), 2)
+    r_used = [b.radius for b in sorted_raw]
+    if ov.bd_mm is not None:
+        want = [float(ov.bd_mm) * v / max(sum(tekla_bd), 1e-9) for v in tekla_bd]
+        bd_label = tr("core.bd_manual", lang)
+    elif not s.apply_bend_deduction:
+        want = [0.0] * len(tekla_bd)
+        bd_label = tr("core.bd_off", lang)
+    elif s.recalc_ka:
+        r_used = [b.radius if (s.radius_from_file and b.radius > 0) else s.inner_radius for b in sorted_raw]
+        # Silindire yakın geniş radyüslerde düşüm hesabı anlamsızdır; Tekla'nın yay boyu kalır
+        want = [
+            v if b.radius > 5.0 * t else _method_deduction(t, b.angle, r, s)
+            for v, b, r in zip(tekla_bd, sorted_raw, r_used)
+        ]
+        r_used = [b.radius if b.radius > 5.0 * t else r for b, r in zip(sorted_raw, r_used)]
+        bd_label = {"TFACTOR": f"{s.t_factor:g}×t", "KFACTOR": f"K={s.k_factor:g}"}.get(s.bend_method, "DIN 6935")
+    else:
+        want = list(tekla_bd)
+        bd_label = tr("core.bd_tekla", lang)
+    sh_list = [(v - w) / 2.0 for v, w in zip(tekla_bd, want)]
 
     can_expand = all(
         (abs(b.x2 - b.x1) <= 1.0 if axis == "X" else abs(b.y2 - b.y1) <= 1.0)
         for b in ka_bends
     )
-    do_expand = no_bd and can_expand and ht > 0.0
+    do_expand = can_expand and t > 0.0 and any(abs(sh) > 0.004 for sh in sh_list)
+    blocked = not can_expand and any(abs(sh) > 0.004 for sh in sh_list)
+    if blocked:      # çizgiler paralel değil: boy güvenle değiştirilemez, Tekla açınımı olduğu gibi kalır
+        want, r_used, bd_label = list(tekla_bd), [b.radius for b in sorted_raw], tr("core.bd_tekla", lang)
+    bd_zero = sum(abs(w) for w in want) < 1e-6
+    radius_of = {id(b): r for b, r in zip(sorted_raw, r_used)}
 
     def _map_coord(u: float) -> float:
         if not do_expand:
@@ -363,7 +407,7 @@ def process_ka_plate(
                 bx1, by1, bx2, by2 = b.x1, _map_coord(b.y1), b.x2, _map_coord(b.y2)
         else:
             bx1, by1, bx2, by2 = b.x1, b.y1, b.x2, b.y2
-        mapped_bends.append(BendLine(bx1, by1, bx2, by2, b.angle, b.radius))
+        mapped_bends.append(BendLine(bx1, by1, bx2, by2, b.angle, radius_of[id(b)]))
 
     bends_out: list[BendLine] = []
     ko_lines: list[str] = []
@@ -451,17 +495,20 @@ def process_ka_plate(
     warnings: list[str] = []
     if warn_indices and min_c_seen is not None:
         warnings.append(tr("core.warn_hole_line", lang, mm=f"{min_c_seen:.1f}"))
+    if blocked:
+        warnings.append(tr("core.warn_ka_fixed", lang))
 
     info = {
         "source": "KA",
         "t": t,
         "w": width,
         "length": length,
-        "bd": 0.0 if do_expand else bd_auto,
+        "bd": round(sum(want), 2),
         "bd_auto": bd_auto,
-        "bd_zero": do_expand,
-        "ka_expanded": do_expand,
-        "bd_label": tr("core.bd_off", lang) if do_expand else tr("core.bd_tekla", lang),
+        "bd_zero": bd_zero,
+        "bd_changed": do_expand,
+        "half_bds": [w / 2.0 for w in want],     # büküm sırasıyla: dış ölçü - açınım, tek taraf
+        "bd_label": bd_label,
         "bd_source": bd_source,
         "holes": holes,
         "flipped": False,

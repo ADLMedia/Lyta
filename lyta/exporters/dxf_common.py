@@ -161,6 +161,7 @@ def setup_dxf_layers(
     `minimal=True` iken (düz sac / display kapalı kesim DXF'i) yalnızca kesim
     (ve gerekirse markalama) katmanı oluşturulur; boş teknik resim katmanları eklenmez.
     """
+    doc.encoding = "cp1254"          # Türkçe ve Almanca harfler \\U+0130 gibi kaçış kodu olmadan yazılır
     doc.header["$INSUNITS"] = 4       # Milimetre
     doc.header["$MEASUREMENT"] = 1    # Metrik
     if not minimal and "LYTA_ARIAL" not in doc.styles:
@@ -292,7 +293,7 @@ def _emit_section_profile_dxf(
     """ISO 128-40 / DIN ISO 128-50 / ASME Y14.3 kurallarına uygun Kesit A-A çizer.
 
     - Dolu çelik bölgeleri (kesilen delikler hariç) 45° ANSI31 HATCH ile taranır.
-    - Sacın dış ve iç kenar profili (thick_poly) HER ZAMAN kesintisiz kapalı çizgi olarak çizilir
+    - Sacın dış ve iç kenar profili (outline) HER ZAMAN kesintisiz kapalı çizgi olarak çizilir
       (delik arkasında sac devam ettiği için yarık gibi koparılmaz).
     - Kesilen delik duvarları dolu çizgi, gizli delik duvarları kesikli (DASHED), eksenler CENTER çizilir.
     """
@@ -309,7 +310,7 @@ def _emit_section_profile_dxf(
                 hatch.paths.add_polyline_path(pts, is_closed=True)
 
     # 2. Sac dış ve iç sürekli kapalı konturu (asla koparılmaz!)
-    msp.add_lwpolyline([sp_fn(pt) for pt in sec_g["thick_poly"]], close=True, dxfattribs=wall_attr)
+    msp.add_lwpolyline([sp_fn(pt) for pt in sec_g["outline"]], close=True, dxfattribs=wall_attr)
 
     # 3. Kesit duvarı delik yan kenarları ve nokta-kesik eksen çizgileri
     sec_holes: list[dict] = sec_g.get("sec_holes") or []
@@ -576,6 +577,8 @@ def _emit_bent_3views_to_msp(
     )
 
     for sg in sec1["segments"]:
+        if sec1["many"] and sg["length"] < sec_th * 3.0:
+            continue
         sp1, sp2 = _sp3(sg["dim_p1"]), _sp3(sg["dim_p2"])
         _dxf_dim_linear(
             msp, sp1, sp2,
@@ -591,6 +594,8 @@ def _emit_bent_3views_to_msp(
         ox_c, oy_c = crn["out_dir"]
         tag = f"B{crn['index']}:" if len(sec1["corners"]) > 1 else ""
         c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° ({in_short} {format_angle_val(crn['inner_angle'])}°)"
+        if sec1["many"]:
+            c_lbl = f"B{crn['index']}"
         msp.add_line(
             (cx_c, cy_c),
             (round(cx_c + ox_c * sec_th * 2.8, 3), round(cy_c + oy_c * sec_th * 2.8, 3)),

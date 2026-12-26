@@ -620,7 +620,7 @@ class MainWindow(QMainWindow):
         self.lbl_k, self.lbl_n = QLabel(), QLabel()
         self.cb_bend_mode = combo(("", "UNFOLD_BD"), ("", "UNFOLD_NO_BD"), ("", "SECTION_ONLY"), ("", "SKIP_MANUAL"))
         self.cb_method = combo(("", "DIN6935"), ("", "KFACTOR"), ("", "TFACTOR"))
-        self.chk_rfile = SwitchRow()
+        self.chk_rfile, self.chk_recalc_ka = SwitchRow(), SwitchRow()
         self.sp_radius = spin(decimals=1, minimum=0.0, maximum=100.0, singleStep=0.5, suffix=" mm")
         self.sp_k = spin(decimals=3, minimum=0.0, maximum=0.5, singleStep=0.01)
         self.sp_n = spin(decimals=2, minimum=0.0, maximum=5.0, singleStep=0.05, suffix=" × t")
@@ -633,6 +633,7 @@ class MainWindow(QMainWindow):
             FieldRow(self.lbl_radius, self.sp_radius, wide=False),
             FieldRow(self.lbl_k, self.sp_k, wide=False),
             FieldRow(self.lbl_n, self.sp_n, wide=False),
+            self.chk_recalc_ka,
             self.lbl_bd_example,
         )
         self.lbl_sec_dim, self.lbl_bendline = QLabel(), QLabel()
@@ -726,7 +727,7 @@ class MainWindow(QMainWindow):
         ):
             cb.currentIndexChanged.connect(self._on_setting_changed)
         for chk in (
-            self.chk_fl, self.chk_l, self.chk_cut, self.chk_rfile, self.chk_over, self.chk_backup,
+            self.chk_fl, self.chk_l, self.chk_cut, self.chk_rfile, self.chk_recalc_ka, self.chk_over, self.chk_backup,
             self.chk_bend_mark_angle, self.chk_bend_pdf, self.chk_mark, self.chk_mark_piece, self.chk_mark_proj,
             self.chk_dxf_name_mat, self.chk_dxf_group_thk, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_dxf_display,
         ):
@@ -976,6 +977,8 @@ class MainWindow(QMainWindow):
         ))
         self.lbl_radius.setText(t("set.inner_radius", lang))
         self.chk_rfile.setText(t("set.radius_file", lang))
+        self.chk_recalc_ka.setText(t("set.recalc_ka", lang))
+        self.chk_recalc_ka.set_description(t("set.recalc_ka_note", lang))
         self.lbl_k.setText(t("set.k_factor", lang))
         self.lbl_n.setText(t("set.t_factor", lang))
         self.t_card_section.setText(t("set.card_section", lang))
@@ -1056,6 +1059,7 @@ class MainWindow(QMainWindow):
         self.sp_min_hole.setValue(s.check_hole_ratio)
         self.sp_min_edge.setValue(s.check_edge_ratio)
         self.chk_rfile.setChecked(s.radius_from_file)
+        self.chk_recalc_ka.setChecked(s.recalc_ka)
         self.chk_backup.setChecked(s.backup)
         self.sp_radius.setValue(s.inner_radius)
         self.sp_k.setValue(s.k_factor)
@@ -1118,6 +1122,7 @@ class MainWindow(QMainWindow):
         s.check_hole_ratio = round(self.sp_min_hole.value(), 2)
         s.check_edge_ratio = round(self.sp_min_edge.value(), 2)
         s.radius_from_file = self.chk_rfile.isChecked()
+        s.recalc_ka = self.chk_recalc_ka.isChecked()
         s.backup = self.chk_backup.isChecked()
         s.inner_radius = self.sp_radius.value()
         s.k_factor = self.sp_k.value()
@@ -1196,6 +1201,7 @@ class MainWindow(QMainWindow):
         uses_r = method in ("DIN6935", "KFACTOR")
 
         self.chk_rfile.setVisible(bd_on and uses_r)
+        self.chk_recalc_ka.setVisible(bd_on)
         for wdg, visible in (
             (self.cb_method, bd_on),
             (self.sp_radius, bd_on and uses_r and not self.chk_rfile.isChecked()),
@@ -1784,6 +1790,8 @@ class MainWindow(QMainWindow):
                 ka_src_lbl = (
                     t("part.det_ka_nobd", lang, n=len(bends_list))
                     if bi.get("bd_zero")
+                    else bi["bd_label"]
+                    if bi.get("bd_changed")
                     else t("part.det_ka_tekla", lang, n=len(bends_list))
                 )
                 rows.append((
@@ -1794,6 +1802,8 @@ class MainWindow(QMainWindow):
                 bd_src = bi.get("bd_source", t("core.src_global", lang))
                 if bi.get("bd_zero"):
                     ka_bd_txt = f"<b style='color:{C['manual']}'>{t('part.det_bd_off_ka', lang)}</b> — {t('part.det_bd_off_ka_desc', lang, src=bd_src)}"
+                elif bi.get("bd_changed"):
+                    ka_bd_txt = f"{bi['bd']:g} mm  ({bi['bd_label']}, {bd_src})"
                 else:
                     ka_bd_txt = t("part.det_bd_tekla_desc", lang, bd=f"{bi.get('bd', 0):g}", src=bd_src)
                 rows.append((t("part.det_bd", lang), ka_bd_txt))

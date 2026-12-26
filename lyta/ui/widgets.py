@@ -229,6 +229,11 @@ class PartPreview(QWidget):
                 b_lbl = core.format_bend_label(
                     b.angle, style="ui", index=(idx if len(bends) > 1 else None)
                 )
+                if len(bends) > core.MANY_BENDS:
+                    # Silindirik sac: rozetler üst üste binmesin; açı ve konumlar alttaki listede
+                    if idx not in (1, len(bends)):
+                        continue
+                    b_lbl = f"B{idx}"
                 tw_b = fm.horizontalAdvance(b_lbl) + 10
                 th_b = fm.height() + 4
                 p1s, p2s = m(b.x1, b.y1), m(b.x2, b.y2)
@@ -258,7 +263,7 @@ class PartPreview(QWidget):
                 p.restore()
 
         # Açınım üzerinde seri dayama ölçüleri (üst/alt/yan büküm aralıkları)
-        if self.sec:
+        if self.sec and len(bends) <= core.MANY_BENDS:
             p_ch = self.sec["primary_chain"]
             s_ch = self.sec["secondary_chain"]
             dim_f = pdf_bend_sheet._font(10)

@@ -67,6 +67,7 @@ from lyta.core.models import (
     PartResult,
 )
 from lyta.core.section import (
+    MANY_BENDS,
     compute_bend_section_data,
     compute_bent_3views_data,
     compute_section_solid_quads,
@@ -108,6 +109,7 @@ from lyta.core.utils import (
 )
 
 __all__ = [
+    "MANY_BENDS",
     "BendLine",
     "ConversionReport",
     "Hole",
