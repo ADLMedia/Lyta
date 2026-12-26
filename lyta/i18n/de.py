@@ -113,6 +113,7 @@ STRINGS: dict[str, str] = {
 
     # Einstellungen: 2. Biegen & Schnitt
     "set.bend_method": "Rechenverfahren",
+    "set.method_sharp": "Ohne Radius, scharfe Kante",
     "set.method_din": "Automatisch (DIN 6935)",
     "set.method_k": "Fester K-Faktor",
     "set.method_t": "Feste Verkürzung (Dicke × Faktor)",
@@ -201,6 +202,7 @@ STRINGS: dict[str, str] = {
     "pdf.dir_down": "↓ AB",
 
     # Analyse / Status & Kernmeldungen
+    "core.bd_sharp": "Ohne Radius",
     "core.bd_off": "Verkürzung aus (BD = 0)",
     "core.bd_manual": "Manuell",
     "core.bd_tekla": "Tekla-Abwicklung",

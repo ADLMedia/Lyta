@@ -62,7 +62,7 @@ class Settings:
     unfold_l: bool = True
     apply_bend_deduction: bool = True  # Büküm uzama düşümünü uygula (False => BD = 0)
     bend_section_only: bool = False    # Bükümlülerde açınım yerine sadece 3 görünüş + kesit çıkar
-    bend_method: str = "DIN6935"       # DIN6935 | KFACTOR | TFACTOR
+    bend_method: str = "SHARP"         # SHARP (radyüssüz, keskin köşe) | DIN6935 | KFACTOR | TFACTOR
     radius_from_file: bool = True
     inner_radius: float = 8.0          # mm (dosyadan alınmıyorsa)
     k_factor: float = 0.33
@@ -94,7 +94,7 @@ class Settings:
     language: str = "tr"               # tr | en | de
     drawing_standard: str = "AUTO"     # AUTO | ISO_DIN | ASME
     unit_system: str = "MM"            # MM | INCH (3. aşama Imperial hazır)
-    settings_version: int = 121
+    settings_version: int = 220
     separate_output: bool = True
     output_dir: str = ""               # boşsa: <kaynak>\Lyta_DXF / Lyta_NC1 / Lyta_Cikti
     backup: bool = True
@@ -131,6 +131,11 @@ class Settings:
                 known.setdefault("dxf_geometry_mode", "LINE_ARC")
                 known.setdefault("dxf_cut_layer", "0")
                 known["settings_version"] = 121
+            if ver < 220:
+                # Yalnız üç görünüş verenlerde kesim boyu yoktur: çizim radyüssüz varsayılana geçer.
+                # Açınım verenlerin hesabı ve kesim boyu kendiliğinden değişmez.
+                known["bend_method"] = "SHARP" if known.get("bend_section_only") else known.get("bend_method", "DIN6935")
+                known["settings_version"] = 220
             return cls(**known)
         except Exception:
             return cls()

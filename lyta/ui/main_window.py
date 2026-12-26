@@ -619,7 +619,7 @@ class MainWindow(QMainWindow):
         self.lbl_bend_mode, self.lbl_method, self.lbl_radius = QLabel(), QLabel(), QLabel()
         self.lbl_k, self.lbl_n = QLabel(), QLabel()
         self.cb_bend_mode = combo(("", "UNFOLD_BD"), ("", "UNFOLD_NO_BD"), ("", "SECTION_ONLY"), ("", "SKIP_MANUAL"))
-        self.cb_method = combo(("", "DIN6935"), ("", "KFACTOR"), ("", "TFACTOR"))
+        self.cb_method = combo(("", "SHARP"), ("", "DIN6935"), ("", "KFACTOR"), ("", "TFACTOR"))
         self.chk_rfile, self.chk_recalc_ka = SwitchRow(), SwitchRow()
         self.sp_radius = spin(decimals=1, minimum=0.0, maximum=100.0, singleStep=0.5, suffix=" mm")
         self.sp_k = spin(decimals=3, minimum=0.0, maximum=0.5, singleStep=0.01)
@@ -973,7 +973,7 @@ class MainWindow(QMainWindow):
         ))
         self.lbl_method.setText(t("set.bend_method", lang))
         _relabel_combo(self.cb_method, (
-            ("DIN6935", "set.method_din"), ("KFACTOR", "set.method_k"), ("TFACTOR", "set.method_t"),
+            ("SHARP", "set.method_sharp"), ("DIN6935", "set.method_din"), ("KFACTOR", "set.method_k"), ("TFACTOR", "set.method_t"),
         ))
         self.lbl_radius.setText(t("set.inner_radius", lang))
         self.chk_rfile.setText(t("set.radius_file", lang))
@@ -1199,14 +1199,15 @@ class MainWindow(QMainWindow):
         bd_on = bm == "UNFOLD_BD"
         method = self.cb_method.currentData()
         uses_r = method in ("DIN6935", "KFACTOR")
+        has_method = bm in ("UNFOLD_BD", "SECTION_ONLY")     # üç görünüşte de köşenin nasıl çizileceğini belirler
 
-        self.chk_rfile.setVisible(bd_on and uses_r)
+        self.chk_rfile.setVisible(has_method and uses_r)
         self.chk_recalc_ka.setVisible(bd_on)
         for wdg, visible in (
-            (self.cb_method, bd_on),
-            (self.sp_radius, bd_on and uses_r and not self.chk_rfile.isChecked()),
-            (self.sp_k, bd_on and method == "KFACTOR"),
-            (self.sp_n, bd_on and method == "TFACTOR"),
+            (self.cb_method, has_method),
+            (self.sp_radius, has_method and uses_r and not self.chk_rfile.isChecked()),
+            (self.sp_k, has_method and method == "KFACTOR"),
+            (self.sp_n, has_method and method == "TFACTOR"),
         ):
             wdg.parentWidget().setVisible(visible)
         self.chk_bend_mark_angle.setEnabled(self.cb_bendline.currentData() != "NONE")

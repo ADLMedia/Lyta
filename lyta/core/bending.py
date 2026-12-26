@@ -54,6 +54,9 @@ def bend_params(t: float, r_file: float, s: Settings) -> tuple[float, float, flo
     Dönen: (BD mm, kullanılan iç radyüs r, nötr eksen yay boyu ba, açıklama)
     """
     r = r_file if (s.radius_from_file and r_file > 0) else s.inner_radius
+    if s.bend_method == "SHARP" and s.apply_bend_deduction:
+        # Radyüs yok sayılır: orta çizgi köşeye kadar düz gider (Tekla'nın keskin bükümüyle aynı), BD = t
+        return t, 0.0, (math.pi / 2.0) * (r + din6935_k(r, t) * t), tr("core.bd_sharp", s.language)
     if not s.apply_bend_deduction:
         k_phys = s.k_factor if s.bend_method == "KFACTOR" else din6935_k(r, t)
         ba_phys = (math.pi / 2.0) * (r + k_phys * t)
@@ -71,6 +74,15 @@ def bend_params(t: float, r_file: float, s: Settings) -> tuple[float, float, flo
     ba = (math.pi / 2.0) * (r + k * t)
     bd = 2.0 * (r + t) - ba
     return bd, r, ba, label
+
+
+def shown_radius(r_file: float, t: float, s: Settings) -> float:
+    """Kesitte çizilecek iç radyüs. Kullanıcı radyüse dayalı bir hesap seçmediyse köşe keskindir."""
+    if r_file > 5.0 * t:
+        return r_file       # silindirik sac: yuvarlaklık parçanın kendi biçimidir
+    if not s.apply_bend_deduction or s.bend_method not in ("DIN6935", "KFACTOR"):
+        return 0.0
+    return r_file if s.radius_from_file else s.inner_radius
 
 
 def bend_deduction(t: float, r_file: float, s: Settings) -> tuple[float, str]:
@@ -93,8 +105,8 @@ def ka_half_deduction(t: float, angle: float, r: float) -> float:
 def _method_deduction(t: float, angle: float, r: float, s: Settings) -> float:
     """Seçili yöntemle, verilen açıdaki bir bükümün toplam düşümü (dış ölçüler köşe kesişimine göre)."""
     a = math.radians(min(abs(angle), 170.0))
-    if s.bend_method == "TFACTOR":
-        return s.t_factor * t * math.tan(a / 2.0)
+    if s.bend_method in ("TFACTOR", "SHARP"):
+        return (s.t_factor if s.bend_method == "TFACTOR" else 1.0) * t * math.tan(a / 2.0)
     k = s.k_factor if s.bend_method == "KFACTOR" else din6935_k(r, t)
     return 2.0 * (r + t) * math.tan(a / 2.0) - a * (r + k * t)
 
@@ -147,6 +159,10 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
         return None, None, tr("core.err_len", lang)
 
     bd_calc, r_used, ba_calc, bd_label = bend_params(t, r_file, s)
+    if s.bend_method == "TFACTOR" or not s.apply_bend_deduction:
+        r_draw = 0.0
+    else:
+        r_draw = r_used
     if ov.bd_mm is not None:
         bd = float(ov.bd_mm)
         if abs(bd) < 1e-6:
@@ -264,7 +280,7 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
         bend_segments = [(xv0, xv1)]
         body += [
             "KA" + eol,
-            f"{xv0:11.2f}{y_bend:10.2f}{xv1:11.2f}{y_bend:11.2f}{90.0:11.2f}{r_used:11.2f}{eol}",
+            f"{xv0:11.2f}{y_bend:10.2f}{xv1:11.2f}{y_bend:11.2f}{90.0:11.2f}{r_draw:11.2f}{eol}",
         ]
     body.append("EN" + eol)
     new_lines = nc.lines[: nc.body_start] + body
@@ -276,7 +292,7 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
             x2=round(xv1, 2),
             y2=y_bend,
             angle=90.0,
-            radius=r_used,
+            radius=r_draw,
             segments=[((sx, y_bend), (ex, y_bend)) for sx, ex in bend_segments],
         )
     ]
@@ -284,7 +300,7 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
     info = {
         "source": "L",
         "a": a, "b": b, "leg_v": a, "leg_u": b, "t": t,
-        "r": r_used, "bd": round(bd, 2), "bd_label": bd_label, "bd_source": bd_source,
+        "r": r_draw, "bd": round(bd, 2), "bd_label": bd_label, "bd_source": bd_source,
         "w": w, "y_bend": y_bend, "length": xv1 - xv0,
         "holes": holes, "holes_3d": holes_3d, "heel_flags": heel_flags,
         "flipped": bool(ov.flip), "warnings": warnings,
@@ -340,7 +356,7 @@ def process_ka_plate(
     # Tekla'nın düştüğü pay ile istenen pay arasındaki fark, her büküm çizgisinin iki yanına eşit dağıtılır
     tekla_bd = [2.0 * ka_half_deduction(t, b.angle, b.radius) for b in sorted_raw]
     bd_auto = round(sum(tekla_bd), 2)
-    r_used = [b.radius for b in sorted_raw]
+    r_used = [shown_radius(b.radius, t, s) for b in sorted_raw]
     if ov.bd_mm is not None:
         want = [float(ov.bd_mm) * v / max(sum(tekla_bd), 1e-9) for v in tekla_bd]
         bd_label = tr("core.bd_manual", lang)
@@ -354,8 +370,10 @@ def process_ka_plate(
             v if b.radius > 5.0 * t else _method_deduction(t, b.angle, r, s)
             for v, b, r in zip(tekla_bd, sorted_raw, r_used)
         ]
-        r_used = [b.radius if b.radius > 5.0 * t else r for b, r in zip(sorted_raw, r_used)]
-        bd_label = {"TFACTOR": f"{s.t_factor:g}×t", "KFACTOR": f"K={s.k_factor:g}"}.get(s.bend_method, "DIN 6935")
+        r_used = [
+            shown_radius(b.radius, t, s) and (b.radius if b.radius > 5.0 * t else r) for b, r in zip(sorted_raw, r_used)
+        ]
+        bd_label = {"SHARP": tr("core.bd_sharp", lang), "TFACTOR": f"{s.t_factor:g}×t", "KFACTOR": f"K={s.k_factor:g}"}.get(s.bend_method, "DIN 6935")
     else:
         want = list(tekla_bd)
         bd_label = tr("core.bd_tekla", lang)
@@ -368,7 +386,7 @@ def process_ka_plate(
     do_expand = can_expand and t > 0.0 and any(abs(sh) > 0.004 for sh in sh_list)
     blocked = not can_expand and any(abs(sh) > 0.004 for sh in sh_list)
     if blocked:      # çizgiler paralel değil: boy güvenle değiştirilemez, Tekla açınımı olduğu gibi kalır
-        want, r_used, bd_label = list(tekla_bd), [b.radius for b in sorted_raw], tr("core.bd_tekla", lang)
+        want, bd_label = list(tekla_bd), tr("core.bd_tekla", lang)
     bd_zero = sum(abs(w) for w in want) < 1e-6
     radius_of = {id(b): r for b, r in zip(sorted_raw, r_used)}
 

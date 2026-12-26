@@ -2,6 +2,13 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [2.2.0] - 2026-12-26
+
+- **Bükümler varsayılan olarak radyüssüz:** Föyde, DXF'te ve önizlemede sac keskin köşeyle döner. Açınım boyu orta çizgiden hesaplanır (90° bükümde düşüm = sac kalınlığı).
+- **Radyüsü siz seçerseniz çizim ona uyar:** Hesap yöntemi DIN 6935 veya K-faktörü yapılınca kesit ve genel görünüş seçilen radyüsle çizilir. Bu seçenek artık "yalnız üç görünüş ve kesit" modunda da var.
+- Açınım veren mevcut kullanıcıların hesap yöntemi ve kesim boyları değişmez; yalnız üç görünüş verenler yeni varsayılana geçer.
+- Gönderim paketine (ZIP) `tum_kesimler.dxf` de eklenir.
+
 ## [2.1.0] - 2026-12-26
 
 ### Büküm hesabı
