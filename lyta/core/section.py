@@ -361,6 +361,7 @@ def compute_bend_section_data(res: PartResult, dim_mode: str = "OUTER") -> dict 
     out_sec = {
         "axis": axis,
         "dim_mode": mode,
+        "flat_approx": bool(bi.get("flat_approx")),
         "bd_zero": bool(bi.get("bd_zero") or (bi.get("source") == "L" and abs(float(bi.get("bd", 0.0))) < 1e-6)),
         "plate_x0": x0, "plate_y0": y0, "plate_x1": x1, "plate_y1": y1,
         "plate_w": round(pw, 2), "plate_h": round(ph, 2),

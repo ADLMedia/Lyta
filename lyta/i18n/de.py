@@ -365,6 +365,7 @@ STRINGS: dict[str, str] = {
     "pdf.right_lbl": "Rechts",
     "pdf.warn_tapered": "Kanten nicht parallel: Das Anschlagmaß ist an beiden Kanten verschieden.",
     "pdf.warn_bd_zero": "Biegeverkürzung aus: Der Zuschnitt ist die Summe der Außenmaße.",
+    "pdf.warn_flat_approx": "Zuschnitt ist ein Näherungswert (ohne Radius): vor dem Schneiden an den eigenen Biegeradius anpassen.",
     "pdf.op_note": "Blech liegt wie gezeichnet vor Ihnen, ↑ AUF: Schenkel kommt auf Sie zu (Strichlinie).  ↓ AB: Schenkel geht nach hinten (Strichpunktlinie).  Maße in mm.",
     "pdf.sec_foot": "Blech t = {t} mm  ·  Hüllmaß ~ {w} × {h} mm",
     "pdf.inner_short": "innen",

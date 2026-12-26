@@ -2,6 +2,10 @@
 
 Bu proje [Anlamsal Sürümleme (Semantic Versioning)](https://semver.org/lang/tr/) ve [Keep a Changelog](https://keepachangelog.com/tr/1.1.0/) kurallarını takip eder.
 
+## [2.2.1] - 2026-12-26
+
+- **Büküm föyünde açınım uyarısı:** Radyüssüz hesapta açınım ölçüsü "≈" ile yazılır ve altta, kesmeden önce boyun büküm radyüsüne göre ayarlanması gerektiği belirtilir. DIN 6935, K-faktörü, sabit düşüm, elle girilen düşüm ve Tekla'nın kendi açınımında uyarı çıkmaz.
+
 ## [2.2.0] - 2026-12-26
 
 - **Bükümler varsayılan olarak radyüssüz:** Föyde, DXF'te ve önizlemede sac keskin köşeyle döner. Açınım boyu orta çizgiden hesaplanır (90° bükümde düşüm = sac kalınlığı).

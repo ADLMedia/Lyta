@@ -365,6 +365,7 @@ STRINGS: dict[str, str] = {
     "pdf.right_lbl": "Right",
     "pdf.warn_tapered": "Edges are not parallel: the backgauge distance differs on the two edges.",
     "pdf.warn_bd_zero": "Bend deduction is off: the flat length is the sum of the outer dimensions.",
+    "pdf.warn_flat_approx": "Flat size is approximate (no bend radius): adjust it to your own bend radius before cutting.",
     "pdf.op_note": "With the plate in front of you as drawn, ↑ UP: the leg rises towards you (dashed line).  ↓ DOWN: the leg goes away from you (dash-dot line).  Dimensions in mm.",
     "pdf.sec_foot": "Plate t = {t} mm  ·  Envelope ~ {w} × {h} mm",
     "pdf.inner_short": "incl.",

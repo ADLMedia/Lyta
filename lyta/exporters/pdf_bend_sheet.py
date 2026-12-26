@@ -716,7 +716,7 @@ def draw_bend_sheet_page(
         (t("pdf.meta_qty", lang), res.qty or "1", 0.12, 36),
         (t("pdf.meta_thk", lang), f"{core.fmt_thk(sec['t'])} mm", 0.14, 28),
         (t("pdf.meta_mat", lang), res.material_new or res.material_old, 0.14, 28),
-        (t("pdf.meta_flat", lang), f"{_mm(sec['plate_w'])} × {_mm(sec['plate_h'])}", 0.17, 24),
+        (t("pdf.meta_flat", lang), ("≈ " if sec["flat_approx"] else "") + f"{_mm(sec['plate_w'])} × {_mm(sec['plate_h'])}", 0.17, 24),
     ]
     x = page.left()
     for lbl, val, frac, px in cells:
@@ -738,7 +738,9 @@ def draw_bend_sheet_page(
 
     # --- Alttaki büküm tablosu; yüksekliği büküm sayısına göre ---
     sched = sec["schedule"]
-    warns = [t(key, lang) for flag, key in (("is_tapered", "pdf.warn_tapered"), ("bd_zero", "pdf.warn_bd_zero")) if sec.get(flag)]
+    warns = [t(key, lang) for flag, key in (
+        ("is_tapered", "pdf.warn_tapered"), ("bd_zero", "pdf.warn_bd_zero"), ("flat_approx", "pdf.warn_flat_approx"),
+    ) if sec.get(flag)]
     tapered = bool(sec["secondary_chain"])
     row_h = min(48.0 if tapered else 34.0, 290.0 / len(sched))
     head_h, note_h = 28.0, 24.0
