@@ -67,6 +67,7 @@ class Settings:
     inner_radius: float = 8.0          # mm (dosyadan alınmıyorsa)
     k_factor: float = 0.33
     t_factor: float = 2.0              # Büküm düşümü = n x t
+    recalc_ka: bool = False            # Tekla'nın açtığı (KA) parçalarda da düşümü seçili yöntemle hesapla
     bend_line: str = "KO_DASH"         # NONE | KO_DASH | KO | KA
     bend_dash_len: float = 12.0
     bend_gap_len: float = 8.0

@@ -12,7 +12,8 @@ from ezdxf.enums import TextEntityAlignment
 from lyta.core.config import Settings
 from lyta.core.marking import build_vector_text_strokes, sanitize_dxf_text
 from lyta.core.models import BendLine, KIND_BENT, PartResult
-from lyta.core.section import compute_bend_section_data, compute_bent_3views_data
+from lyta.core.section import MANY_BENDS, compute_bend_section_data, compute_bent_3views_data
+from lyta.core.shape import flatten
 from lyta.core.standards import resolve_standard
 from lyta.core.utils import (
     _clean_dxf_tr_text,
@@ -32,6 +33,21 @@ from lyta.exporters.dxf_common import (
     setup_dxf_layers,
 )
 from lyta.i18n import t
+
+
+def _text_spot_free(cx, cy, ux, uy, half_w, half_h, obstacles, size) -> bool:
+    """Döndürülmüş yazı kutusu plakanın içinde mi ve hiçbir deliğe/boşluğa değmiyor mu."""
+    for sx in (-half_w, half_w):
+        for sy in (-half_h, half_h):
+            x, y = cx + ux * sx - uy * sy, cy + uy * sx + ux * sy
+            if not (0.0 <= x <= size[0] and 0.0 <= y <= size[1]):
+                return False
+    for ox, oy, r in obstacles:
+        a, b = (ox - cx) * ux + (oy - cy) * uy, -(ox - cx) * uy + (oy - cy) * ux
+        if math.hypot(max(abs(a) - half_w, 0.0), max(abs(b) - half_h, 0.0)) <= r + 0.5:
+            return False
+    return True
+
 
 def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
     """Parçayı 1:1 ölçekli DXF R2000 (mm) dosyasına aktarır."""
@@ -64,7 +80,7 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 f"{t('dxf.length', lang)}: {fmt_mm(v3['bend_len'])} mm  |  "
                 f"{t('dxf.folded_env', lang)}: {fmt_mm(v3['sec_w'])} × {fmt_mm(v3['sec_h'])} mm"
             )
-            min_hdr_w = max(len(hdr_txt1) * t_main * 0.68, len(hdr_txt2) * t_sub * 0.66) + pad * 2.0
+            min_hdr_w = max(len(hdr_txt1) * t_main * 0.8, len(hdr_txt2) * t_sub * 0.75) + pad * 2.0
             box_w = max(v3["total_w"] + 2.0 * pad, min_hdr_w)
             box_h = v3["total_h"] + 2.0 * pad + hdr_h
 
@@ -211,8 +227,14 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
         dh = max(5.0, min(18.0, max(min(pw, ph) * 0.04, max(pw, ph) * 0.011)))
         sec = compute_bend_section_data(res, dim_mode=s.section_dim_mode)
 
-        # 1. Açınım büküm çizgileri üzerinde bükme + abkant iç açısı notları
-        for idx, b in enumerate(bends, 1):
+        # 1. Açınım büküm çizgileri üzerinde bükme + abkant iç açısı notları (numaralar tabloyla aynı sırada)
+        clear_pts = [
+            (h.x + h.ex * f - dx, h.y + h.ey * f - dy, h.d / 2.0)
+            for h in holes for f in ([0.0] if not (h.ex or h.ey) else [i / 12.0 for i in range(13)])
+        ] + [(x - dx, y - dy, 0.0) for ik in inners for x, y in flatten(ik)]
+        last_out: tuple[float, float] | None = None
+        vert_lines = bool(sec and sec["axis"] == "X")
+        for idx, b in enumerate(sorted(bends, key=lambda q: (q.x1 + q.x2) if vert_lines else (q.y1 + q.y2)), 1):
             bmx = (b.x1 + b.x2) / 2.0 - dx
             bmy = (b.y1 + b.y2) / 2.0 - dy
             ang = math.degrees(math.atan2(b.y2 - b.y1, b.x2 - b.x1))
@@ -230,8 +252,41 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
             dir_w = t("dxf.up" if b.angle >= 0 else "dxf.down", lang)
             pref = f"B{idx}: " if len(bends) > 1 else ""
             lbl = f"{pref}{dir_w} {b_val}° ({t('dxf.inner_cap', lang)} {i_val}°)"
-            t_on = msp.add_text(lbl, height=round(dh, 2), dxfattribs={**disp_attr, "rotation": round(ang, 2)})
-            t_on.set_placement((round(bmx + nx * off, 3), round(bmy + ny * off, 3)), align=TextEntityAlignment.MIDDLE_CENTER)
+            # Yazı çizginin yanında, deliğe binmeyen ilk yere; yer yoksa plakanın dışına yalnız büküm numarası
+            line_len = math.hypot(b.x2 - b.x1, b.y2 - b.y1)
+            half_w = len(lbl) * dh * 0.36
+            spot = None
+            if len(bends) <= MANY_BENDS and half_w * 2.0 < line_len:
+                ux_b, uy_b = math.cos(rad_a), math.sin(rad_a)
+                for side in (1.0, -1.0):
+                    for step in (0.0, 0.12, -0.12, 0.24, -0.24, 0.36, -0.36):
+                        along = step * line_len
+                        if abs(along) + half_w > line_len / 2.0:
+                            continue
+                        cx_t = bmx + ux_b * along + side * nx * off
+                        cy_t = bmy + uy_b * along + side * ny * off
+                        if _text_spot_free(cx_t, cy_t, ux_b, uy_b, half_w, dh * 0.6, clear_pts, (pw, ph)):
+                            spot = (cx_t, cy_t)
+                            break
+                    if spot:
+                        break
+            if spot:
+                t_on = msp.add_text(lbl, height=round(dh, 2), dxfattribs={**disp_attr, "rotation": round(ang, 2)})
+                t_on.set_placement((round(spot[0], 3), round(spot[1], 3)), align=TextEntityAlignment.MIDDLE_CENTER)
+            else:
+                # Düşey çizgide alt kenarın, yatay çizgide sağ kenarın dışı (ölçü zincirlerinin arasında)
+                if abs(ny) < 0.707:
+                    px_t, py_t = bmx, -dh * 0.9
+                    if last_out is not None and px_t - last_out[0] < dh * 2.4 and last_out[1] > -dh * 2.0:
+                        py_t = -dh * 3.3
+                else:
+                    px_t, py_t = -dh * 1.1, bmy
+                    if last_out is not None and py_t - last_out[1] < dh * 1.2 and last_out[0] > -dh * 2.0:
+                        px_t = -dh * 3.6
+                last_out = (px_t, py_t)
+                msp.add_text(f"B{idx}", height=round(dh * 0.8, 2), dxfattribs=disp_attr).set_placement(
+                    (round(px_t, 3), round(py_t, 3)), align=TextEntityAlignment.MIDDLE_CENTER
+                )
 
         # 2. Açınım kenar-büküm dayama ölçü zincirleri (tam mm, gereksiz çift sıra yok)
         if sec:
@@ -241,7 +296,7 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 pts_top = [v - dx for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
                 for i in range(len(pts_top) - 1):
                     seg_v = pts_top[i + 1] - pts_top[i]
-                    if seg_v > 0.5:
+                    if seg_v > 0.5 and (len(bends) <= MANY_BENDS or seg_v > dh * 2.4):
                         _dxf_dim_linear(msp, (pts_top[i], ph), (pts_top[i + 1], ph), dh * 1.9, fmt_mm(seg_v), disp_attr, dh * 0.95)
                 if s_ch:
                     _dxf_dim_linear(msp, (0.0, ph), (pw, ph), dh * 4.1, f"{t('dxf.total_width', lang)} {fmt_mm(pw)}", disp_attr, dh * 0.95)
@@ -257,7 +312,7 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 pts_r = [v - dy for v in ([p_ch["start"]] + p_ch["cuts"] + [p_ch["end"]])]
                 for i in range(len(pts_r) - 1):
                     seg_v = pts_r[i + 1] - pts_r[i]
-                    if seg_v > 0.5:
+                    if seg_v > 0.5 and (len(bends) <= MANY_BENDS or seg_v > dh * 2.4):
                         _dxf_dim_linear(msp, (pw, pts_r[i]), (pw, pts_r[i + 1]), -dh * 1.9, fmt_mm(seg_v), disp_attr, dh * 0.95)
                 if s_ch:
                     _dxf_dim_linear(msp, (pw, 0.0), (pw, ph), -dh * 4.1, f"{t('dxf.total', lang)} {fmt_mm(ph)}", disp_attr, dh * 0.95)
@@ -329,6 +384,8 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
 
             # Kol boyları — seçili dış/iç yüzey köşelerinden 1:1 CAD ölçü çizgisi
             for sg in sec_g["segments"]:
+                if sec_g["many"] and sg["length"] < sub_h * 3.0:
+                    continue
                 sp1, sp2 = _sp(sg["dim_p1"]), _sp(sg["dim_p2"])
                 _dxf_dim_linear(
                     msp, sp1, sp2,
@@ -344,6 +401,8 @@ def export_dxf(res: PartResult, s: Settings, target_path: str) -> str:
                 tag = f"B{crn['index']}:" if len(sec_g["corners"]) > 1 else ""
                 dw = t("dxf.up_short" if crn["dir_up"] else "dxf.down_short", lang)
                 c_lbl = f"{tag}{dw} {format_angle_val(crn['bend_angle'])}° ({t('dxf.inner_cap', lang)} {format_angle_val(crn['inner_angle'])}°)"
+                if sec_g["many"]:
+                    c_lbl = f"B{crn['index']}"
                 msp.add_line((cx_c, cy_c), (round(cx_c + ox_c * sub_h * 3.0, 3), round(cy_c + oy_c * sub_h * 3.0, 3)), dxfattribs=disp_line_attr)
                 if ox_c <= -0.15:
                     c_align = TextEntityAlignment.MIDDLE_RIGHT

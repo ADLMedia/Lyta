@@ -36,7 +36,7 @@ def _font(px: int, bold: bool = False, family: str = "Segoe UI") -> QFont:
 
 def _mm(v: float) -> str:
     """Föy ölçüsü: 0,1 mm hassasiyet, tam sayıysa ondalıksız (dayama ölçüsü yuvarlanıp kaybolmasın)."""
-    return f"{round(float(v), 1):g}" if abs(v) < 100000 else core.fmt_mm(v)
+    return core.fmt_mm(float(v))
 
 
 def draw_folded_section(
@@ -68,7 +68,7 @@ def draw_folded_section(
         return QPointF(ox + pt[0] * sc, oy - pt[1] * sc)
 
     # 1. Kesit profilinin içini beyaz tabanla temizle (kesilen delik içleri taranmadan beyaz kalacak)
-    poly_pts = sec_g["thick_poly"]
+    poly_pts = sec_g["outline"]
     outer_path = QPainterPath()
     if len(poly_pts) >= 3:
         outer_path.moveTo(m(poly_pts[0]))
@@ -131,11 +131,16 @@ def draw_folded_section(
     foot = 18.0 if compact else 0.0
 
     # Kol / segment uzunlukları: seçili dış veya iç yüzeyin köşelerinden gerçek CAD ölçü çizgisi
-    p.setFont(_font(10 if compact else 17, bold=True))
+    many = sec_g["many"]
+    p.setFont(_font(10 if compact else (13 if many else 17), bold=True))
     fm_leg = p.fontMetrics()
     dim_off = 12.0 if compact else 17.0
     dim_blue = QColor("#1d4ed8" if compact else INK)
-    for sg in sec_g["segments"]:
+    legs = sec_g["segments"]
+    if many:
+        # Silindirik sac: tek tek kol boyu tabloda; çizimde yalnız iki uçtaki düz kollar ölçülenir
+        legs = [sg for sg in (legs[0], legs[-1]) if sg["length"] * sc > 40.0]
+    for sg in legs:
         a0 = m(sg["dim_p1"])
         b0 = m(sg["dim_p2"])
         dnx, dny = sg["dim_normal"][0], -sg["dim_normal"][1]  # Ekran Y aşağı
@@ -181,8 +186,18 @@ def draw_folded_section(
     p.setFont(_font(10 if compact else 15, bold=True))
     fm_b = p.fontMetrics()
     n_corners = len(sec_g["corners"])
+    if many:
+        # Bütünün ölçüsü ve numara aralığı; açılar tabloda
+        radii = sorted({round(c["radius"]) for c in sec_g["corners"] if c["radius"] > 0})
+        turn = sum(c["bend_angle"] * (1 if c["dir_up"] else -1) for c in sec_g["corners"])
+        note = [] if compact else [f"{_mm(sec_g['env_w'])} × {_mm(sec_g['env_h'])}"]
+        note += [f"B1–B{n_corners}: {core.format_angle_val(turn)}°"]
+        if radii:
+            note.append(f"R {radii[0]}" if len(radii) == 1 else f"R {radii[0]}–{radii[-1]}")
+        p.setPen(ink)
+        p.drawText(rect.adjusted(4, 0, -4, -(foot + 2.0)), Qt.AlignHCenter | Qt.AlignBottom, "   ·   ".join(note))
 
-    for crn in sec_g["corners"]:
+    for crn in ([] if many else sec_g["corners"]):
         cp = m(crn["pt"])
         if compact:
             p.setBrush(QColor("#dc2626"))
@@ -327,11 +342,11 @@ def edge_of(sec: dict, chain: dict) -> float:
 
 
 def _print_dim(
-    p: QPainter, pts: list[QPointF], vals: list[float], normal: QPointF, offset: float, *, bold: bool = True
+    p: QPainter, pts: list[QPointF], vals: list[float], normal: QPointF, offset: float, *, bold: bool = True, sparse: bool = False
 ) -> None:
     """Ölçü zinciri; yazılar çizginin dışında durur, dar aralıkta bir sıra daha dışarı kaçar."""
     p.save()
-    p.setFont(_font(17, bold=bold))
+    p.setFont(_font(11 if sparse else 17, bold=bold))
     fm = p.fontMetrics()
     th = fm.height()
     moved = [pt + normal * offset for pt in pts]
@@ -350,6 +365,8 @@ def _print_dim(
             p.drawLine(q - (u + normal) * 4.0, q + (u + normal) * 4.0)
         txt = _mm(val)
         tw = fm.horizontalAdvance(txt) + 6
+        if sparse and tw > length:
+            continue        # çok bükümlü parçada sığmayan ölçü tabloda okunur
         lift = tw > length and not lift
         c = (a + b) / 2.0 + normal * (th / 2.0 + 2.0 + (th if lift else 0.0))
         p.save()
@@ -472,6 +489,8 @@ def _draw_iso(p: QPainter, rect: QRectF, sec: dict, outer, inner, holes) -> None
 
 
 def _bend_labels(sec: dict, lang: str) -> list[str]:
+    if len(sec["schedule"]) > core.MANY_BENDS:
+        return [f"B{r['index']}" for r in sec["schedule"]]
     return [f"B{r['index']} {t('pdf.dir_up' if r['dir_up'] else 'pdf.dir_down', lang)}" for r in sec["schedule"]]
 
 
@@ -506,7 +525,8 @@ def _draw_flat(p: QPainter, area: QRectF, res: core.PartResult, sec: dict, outer
     ax_x = sec["axis"] == "X"
     s_len, z_len = (sec["plate_w"], sec["plate_h"]) if ax_x else (sec["plate_h"], sec["plate_w"])
     p_ch, s_ch = sec["primary_chain"], sec["secondary_chain"]
-    p.setFont(_font(15, bold=True))
+    many = len(sec["schedule"]) > core.MANY_BENDS
+    p.setFont(_font(11 if many else 15, bold=True))
     fm = p.fontMetrics()
 
     labels = _bend_labels(sec, lang)
@@ -562,23 +582,23 @@ def _draw_flat(p: QPainter, area: QRectF, res: core.PartResult, sec: dict, outer
     def chain_pts(ch: dict, edge: float) -> list[QPointF]:
         return [at(v, edge) for v in (ch["start"], *ch["cuts"], ch["end"])]
 
-    _print_dim(p, chain_pts(out_ch, out_edge), out_ch["segments"], out, 20.0)
+    _print_dim(p, chain_pts(out_ch, out_edge), out_ch["segments"], out, 20.0, sparse=many)
     s0, s1 = (x0, x1) if ax_x else (y0, y1)
     _print_dim(p, [at(s0, out_edge), at(s1, out_edge)], [s_len], out, total_off, bold=False)
     if in_ch:
-        _print_dim(p, chain_pts(in_ch, in_edge), in_ch["segments"], out * -1.0, 12.0)
+        _print_dim(p, chain_pts(in_ch, in_edge), in_ch["segments"], out * -1.0, 12.0, sparse=many)
     side = QPointF(-1.0, 0.0) if vertical else QPointF(0.0, 1.0)
     _print_dim(p, [at(s0, lo), at(s0, hi)], [z_len], side, 20.0, bold=False)
 
     # Büküm çizgileri ve plakanın dışındaki etiketleri
-    p.setFont(_font(15, bold=True))
+    p.setFont(_font(11 if many else 15, bold=True))
     prev: list[QRectF] = []
     order = zip(sec["schedule"], labels) if vertical else reversed(list(zip(sec["schedule"], labels)))
     for row, lbl in order:
         a, b = at(row["coord"], out_edge), at(row["coord"], in_edge)
         p.setPen(QPen(QColor(INK), 2.4, Qt.DashLine if row["dir_up"] else Qt.DashDotLine, Qt.FlatCap))
         p.drawLine(a, b)
-        tw = fm.horizontalAdvance(lbl) + 14.0
+        tw = fm.horizontalAdvance(lbl) + (6.0 if many else 14.0)
         start = b - out * (4.0 + second)
         if vertical:
             box = QRectF(b.x() - tw / 2.0, start.y() + 14.0, tw, lab_h)

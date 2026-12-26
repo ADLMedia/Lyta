@@ -505,6 +505,8 @@ def export_overview_dxf(
                     )
 
                     for sg in sec1["segments"]:
+                        if sec1["many"] and sg["length"] < sec_th * 3.0:
+                            continue
                         sp1, sp2 = _sp_ov(sg["dim_p1"]), _sp_ov(sg["dim_p2"])
                         _dxf_dim_linear(
                             msp,
@@ -522,6 +524,8 @@ def export_overview_dxf(
                         tag = f"B{crn['index']}:" if len(sec1["corners"]) > 1 else ""
                         in_s = t("dxf.inner_angle_short", lang)
                         c_lbl = f"{tag}{format_angle_val(crn['bend_angle'])}° ({in_s} {format_angle_val(crn['inner_angle'])}°)"
+                        if sec1["many"]:
+                            c_lbl = f"B{crn['index']}"
                         msp.add_line(
                             (cx_c, cy_c),
                             (round(cx_c + ox_c * sec_th * 2.8, 3), round(cy_c + oy_c * sec_th * 2.8, 3)),

@@ -42,6 +42,7 @@ from lyta.core.models import (
     KIND_SKIP,
     PartResult,
 )
+from lyta.core.shape import extract_shape, flatten
 from lyta.core.utils import fmt_mm, format_bend_label, parse_qty_int
 from lyta.i18n import t
 
@@ -131,6 +132,13 @@ def analyze_file(path: str, s: Settings) -> PartResult:
         res.thickness = nc.getf(F_WIDTH) or nc.getf(F_TF)
         res.length, res.width = nc.getf(F_LENGTH), nc.getf(F_HEIGHT)
         res.output_lines = nc.lines
+        # Başlıktaki boy kesilmeden önceki parçaya ait olabilir; listede kesilecek konturun ölçüsü görünür
+        outer = extract_shape(nc.lines)[0]
+        if len(outer) >= 3:
+            pts = flatten(outer)
+            for name, vals in (("length", [q[0] for q in pts]), ("width", [q[1] for q in pts])):
+                if abs(max(vals) - min(vals) - getattr(res, name)) > 0.5:
+                    setattr(res, name, round(max(vals) - min(vals), 2))
     elif ka_bends:
         new_lines, info = process_ka_plate(nc, s, ka_bends, ov)
         res.bend_info = info
