@@ -53,7 +53,7 @@ Tüm veri modelleri, DSTV ayrıştırma, büküm matematiği, 3B kesit projeksiy
 | `lyta/core/checks.py` | Kesim öncesi delik kontrolleri | `cut_warnings` |
 | `lyta/core/summary.py` | Ağırlık, alan, kesim boyu özeti ve aynı şekilli parçalar | `material_summary`, `part_weight`, `duplicate_groups` |
 | `lyta/core/updater.py` | Sürüm denetimi, SHA-256 doğrulamalı indirme, çalışan exe'yi değiştirme | `fetch_latest_version`, `download_update`, `swap_executable` |
-| `lyta/core/bending.py` | Büküm matematiği (`DIN 6935` / `KFACTOR` / `TFACTOR`) ve açınım | `din6935_k`, `bend_params`, `bend_deduction`, `unfold_l`, `parse_ka_blocks`, `process_ka_plate` |
+| `lyta/core/bending.py` | Büküm matematiği (`SHARP` / `DIN 6935` / `KFACTOR` / `TFACTOR`) ve açınım | `din6935_k`, `bend_params`, `bend_deduction`, `unfold_l`, `parse_ka_blocks`, `process_ka_plate` |
 | `lyta/core/section.py` | 1:1 kıvrılmış kesit, dolu çelik tarama dörtgenleri ve 3 ortografik görünüş | `compute_bend_section_data`, `compute_section_solid_quads`, `compute_bent_3views_data` |
 | `lyta/core/standards.py` | Teknik resim standart profilleri (`ISO 128 / DIN` ve `ASME Y14.3`) | `DrawingStandardSpec`, `STANDARDS`, `PROJ_FIRST_ANGLE`, `PROJ_THIRD_ANGLE`, `resolve_standard` |
 | `lyta/core/units.py` | Metrik (`mm`) ve 3. aşama Imperial (`inç`) birim dönüşüm katmanı | `UNIT_MM`, `UNIT_INCH`, `to_display`, `from_display`, `fmt_length`, `fmt_thickness`, `fmt_inch_fraction` |

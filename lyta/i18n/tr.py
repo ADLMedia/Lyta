@@ -113,6 +113,7 @@ STRINGS: dict[str, str] = {
 
     # Ayarlar: 2. Büküm & Kesit
     "set.bend_method": "Hesap yöntemi",
+    "set.method_sharp": "Radyüssüz, keskin köşe",
     "set.method_din": "Otomatik (DIN 6935)",
     "set.method_k": "Sabit K-faktörü",
     "set.method_t": "Sabit düşüm (kalınlık × katsayı)",
@@ -201,6 +202,7 @@ STRINGS: dict[str, str] = {
     "pdf.dir_down": "↓ AŞAĞI",
 
     # Analiz / Durum & Çekirdek mesajları
+    "core.bd_sharp": "Radyüssüz",
     "core.bd_off": "Düşüm kapalı (BD = 0)",
     "core.bd_manual": "Elle girilen",
     "core.bd_tekla": "Tekla açınımı",

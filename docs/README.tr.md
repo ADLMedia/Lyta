@@ -32,7 +32,7 @@ Windows 10/11 (64 bit) için tek bir `Lyta.exe` dosyasıdır. Kurulum, Tekla lis
 
 ### Abkant için büküm föyü
 
-Bükümlü saclar, bükümlü sac olarak modellenen `L` profiller dahil, DIN 6935, sabit K-faktörü, sabit düşüm veya düşümsüz olarak açılır. Her parça için yazdırılabilir siyah-beyaz sayfa çıkar: açınım, dayama ölçüleri, Kesit A-A, üç boyutlu görünüş ve büküm tablosu. Çizimler ISO/DIN (A4) veya ASME (Letter) düzenindedir.
+Bükümlü saclar, bükümlü sac olarak modellenen `L` profiller dahil, varsayılan olarak radyüssüz ve keskin köşeli çizilir. DIN 6935 veya K-faktörü ile kendi radyüsünüzü seçerseniz çizim ve açınım boyu ona göre hesaplanır; sabit düşüm ve düşümsüz seçenekleri de vardır. Her parça için yazdırılabilir siyah-beyaz sayfa çıkar: açınım, dayama ölçüleri, Kesit A-A, üç boyutlu görünüş ve büküm tablosu. Çizimler ISO/DIN (A4) veya ASME (Letter) düzenindedir.
 
 ![Büküm föyü](images/pdf-bend-sheet.png)
 
@@ -74,7 +74,7 @@ Yardımcılar eksik veya eskiyse üst çubukta küçük bir uyarı simgesi çık
 | `tum_kesimler.dxf` | Kontrol için bütün parçalar tek çizimde |
 | `abkant_bukum_foyu.pdf` | Her bükümlü parçaya bir sayfa |
 | `parca_listesi.csv`, `malzeme_ozeti.csv` | Excel için listeler |
-| `<proje>_<tarih>.zip` | Gönderim paketi: kesim dosyaları, büküm föyü, listeler ve resimli parça listesi. Parçalar iki kez kesilmesin diye `tum_kesimler.dxf` eklenmez |
+| `<proje>_<tarih>.zip` | Gönderim paketi: kesim dosyaları, büküm föyü, listeler ve resimli parça listesi |
 
 Dosya adları program diline göre değişir. Ayarlar `%APPDATA%\Lyta\settings.json` dosyasında, `Lyta.exe`'nin yanında `settings.json` varsa orada saklanır (taşınabilir kullanım).
 

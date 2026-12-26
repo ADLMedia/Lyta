@@ -811,8 +811,7 @@ class RevisionTests(unittest.TestCase):
         rep = eng.convert(parts, str(self.new), str(self.new / "out"))
         names = zipfile.ZipFile(eng.build_package(rep, parts, str(self.new))).namelist()
         self.assertEqual(sum(n.startswith("DXF/") for n in names), 5)
-        self.assertFalse(any("tum_kesimler" in n for n in names))
-        self.assertTrue({"parca_listesi.csv", "malzeme_ozeti.csv", "resimli_parca_listesi.pdf"} <= set(names))
+        self.assertTrue({"tum_kesimler.dxf", "parca_listesi.csv", "malzeme_ozeti.csv", "resimli_parca_listesi.pdf"} <= set(names))
 
     def test_update_is_verified_and_reversible(self) -> None:
         import hashlib
@@ -871,7 +870,8 @@ class TeklaBendTests(unittest.TestCase):
         for s, flat in (
             (Settings(), 190.14),
             (Settings(apply_bend_deduction=False), 200.0),
-            (Settings(recalc_ka=True), 188.49),
+            (Settings(recalc_ka=True), 194.0),
+            (Settings(recalc_ka=True, bend_method="DIN6935"), 188.49),
             (Settings(recalc_ka=True, bend_method="TFACTOR", t_factor=2.0), 188.0),
             (manual, 195.0),
         ):
@@ -889,12 +889,36 @@ class TeklaBendTests(unittest.TestCase):
         import math
         from lyta.core.section import compute_bend_section_data, compute_section_solid_quads
         from lyta.core.shape import ring_area
-        g = compute_bend_section_data(analyze_file(str(self.path), Settings()))["section_1to1"]
+        g = compute_bend_section_data(analyze_file(str(self.path), Settings(bend_method="DIN6935")))["section_1to1"]
         area = ring_area([(x, y, 0.0) for x, y in g["outline"]])
         exact = 6.0 * (128.0 + 48.0) + math.pi / 4.0 * (12.0**2 - 6.0**2)
         self.assertAlmostEqual(area, exact, delta=0.01 * exact)
         quads = sum(ring_area([(x, y, 0.0) for x, y in q]) for q in compute_section_solid_quads({**g, "sec_holes": []}))
         self.assertAlmostEqual(quads, area, places=2)
+
+    def test_radius_is_drawn_only_when_chosen(self) -> None:
+        from lyta.core.section import compute_bend_section_data
+        for s, radius in (
+            (Settings(), 0.0),
+            (Settings(bend_method="TFACTOR"), 0.0),
+            (Settings(bend_method="DIN6935"), 6.0),
+            (Settings(bend_method="KFACTOR", radius_from_file=False, inner_radius=3.0), 3.0),
+        ):
+            for only in (False, True):
+                s.bend_section_only = only
+                res = analyze_file(str(self.path), s)
+                g = compute_bend_section_data(res)["section_1to1"]
+                self.assertEqual(res.bend_info["bends"][0].radius, radius)
+                self.assertEqual(len(g["outline"]) == 6, radius == 0.0)
+
+    def test_old_settings_keep_their_cut_size(self) -> None:
+        import json
+        f = self.path.with_suffix(".json")
+        for only, method in ((False, "DIN6935"), (True, "SHARP")):
+            f.write_text(json.dumps({"settings_version": 121, "bend_method": "DIN6935", "bend_section_only": only}))
+            self.assertEqual(Settings.load(str(f)).bend_method, method)
+        f.write_text(json.dumps({"settings_version": 220, "bend_method": "DIN6935", "bend_section_only": True}))
+        self.assertEqual(Settings.load(str(f)).bend_method, "DIN6935")
 
     def test_dxf_text_is_readable(self) -> None:
         from lyta.exporters import export_dxf

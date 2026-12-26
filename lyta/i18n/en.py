@@ -113,6 +113,7 @@ STRINGS: dict[str, str] = {
 
     # Settings: 2. Bending & Section
     "set.bend_method": "Calculation method",
+    "set.method_sharp": "No radius, sharp corner",
     "set.method_din": "Automatic (DIN 6935)",
     "set.method_k": "Fixed K-factor",
     "set.method_t": "Fixed deduction (thickness × factor)",
@@ -201,6 +202,7 @@ STRINGS: dict[str, str] = {
     "pdf.dir_down": "↓ DOWN",
 
     # Analysis / Status & Core messages
+    "core.bd_sharp": "No radius",
     "core.bd_off": "Deduction off (BD = 0)",
     "core.bd_manual": "Manual",
     "core.bd_tekla": "Tekla flat pattern",

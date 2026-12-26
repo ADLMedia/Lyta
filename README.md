@@ -32,7 +32,7 @@ Press **Compare...** to check the loaded folder against an older revision. Lyta 
 
 ### Bend sheets for the press brake
 
-Bent plates, including `L` profiles modelled as bent plate, are unfolded with DIN 6935, a fixed K-factor, a fixed deduction or no deduction. Each one gets a printable black-and-white sheet with the flat pattern, backgauge dimensions, section A-A, a 3D view and a bend table. Drawings follow ISO/DIN (A4) or ASME (Letter).
+Bent plates, including `L` profiles modelled as bent plate, are drawn with a sharp corner and no bend radius by default. Choose DIN 6935 or a fixed K-factor with your own radius and both the drawing and the flat length follow it; a fixed deduction or no deduction is also possible. Each one gets a printable black-and-white sheet with the flat pattern, backgauge dimensions, section A-A, a 3D view and a bend table. Drawings follow ISO/DIN (A4) or ASME (Letter).
 
 ![Bend sheet](docs/images/pdf-bend-sheet.png)
 
@@ -74,7 +74,7 @@ If the helpers are missing or out of date, a small warning icon appears in the h
 | `all_cuts.dxf` | All parts in one drawing, for checking |
 | `press_brake_bend_sheet.pdf` | One page per bent plate |
 | `part_list.csv`, `material_summary.csv` | Lists for Excel |
-| `<project>_<date>.zip` | Delivery package: cutting files, bend sheets, lists and an illustrated part list. `all_cuts.dxf` is left out so nothing is cut twice |
+| `<project>_<date>.zip` | Delivery package: cutting files, bend sheets, lists and an illustrated part list |
 
 File names follow the program language. Settings are kept in `%APPDATA%\Lyta\settings.json`, or beside `Lyta.exe` if a `settings.json` is there (portable use).
 

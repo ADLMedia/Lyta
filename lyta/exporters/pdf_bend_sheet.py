@@ -407,6 +407,30 @@ def _draw_iso(p: QPainter, rect: QRectF, sec: dict, outer, inner, holes) -> None
     s_lo = sec["plate_x0"] if ax_x else sec["plate_y0"]
     s_hi = sec["plate_x1"] if ax_x else sec["plate_y1"]
     bounds = [s_lo, *ch["cuts"], s_hi]
+    smooth: set[int] = set()        # radyüsün içindeki ara çizgiler: yüzey sürer, kenar çizilmez
+    if not g["many"] and any(len(a) > 1 for a in g["top_arcs"]):
+        fine_t, fine_b, fine_s = [], [], []
+        last = len(bounds) - 2
+        for k in range(last + 1):
+            tp, bp = [], []
+            for out, face, arcs in ((tp, top, g["top_arcs"]), (bp, bot, g["bot_arcs"])):
+                out += arcs[k - 1][len(arcs[k - 1]) // 2:] if k else [face[0]]
+                out += arcs[k][:len(arcs[k]) // 2 + 1] if k < last else [face[-1]]
+            mids = [((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0) for a, b in zip(tp, bp)]
+            run = [0.0]
+            for a, b in zip(mids, mids[1:]):
+                run.append(run[-1] + math.dist(a, b))
+            for i, (a, b, d) in enumerate(zip(tp, bp, run)):
+                if k and i == 0:
+                    continue        # önceki kolun son noktasıyla aynı
+                fine_t.append(a)
+                fine_b.append(b)
+                fine_s.append(bounds[k] + (bounds[k + 1] - bounds[k]) * d / max(run[-1], 1e-6))
+                left = len(g["top_arcs"][k - 1]) // 2 if k else 0
+                right = len(g["top_arcs"][k]) // 2 if k < last else 0
+                if 0 < i < left or (right and i > len(tp) - 1 - right):
+                    smooth.add(len(fine_s) - 1)
+        top, bot, bounds = fine_t, fine_b, fine_s
     # Kesite bakan göz: X ekseninde plakanın altında, Y ekseninde sağındadır
     zs = -1.0 if ax_x else 1.0
     big = max(g["sec_w"], g["sec_h"], 1.0)
@@ -444,7 +468,7 @@ def _draw_iso(p: QPainter, rect: QRectF, sec: dict, outer, inner, holes) -> None
             continue
         cuts = [r for r in (_clip_band(ring, bounds[k], bounds[k + 1]) for ring in rings) if len(r) >= 3]
         faces = [[[view(world(face, k, *q)) for q in ring] for ring in (band, *cuts)] for face in (top, bot)]
-        legs.append((sum(q[2] for q in faces[0][0]) / len(band), k, band, faces))
+        legs.append((sum(q[2] for q in faces[0][0]) / len(band), k, band, faces, cuts))
     pts = [q for leg in legs for face in leg[3] for q in face[0]]
     if not pts:
         return
@@ -469,22 +493,51 @@ def _draw_iso(p: QPainter, rect: QRectF, sec: dict, outer, inner, holes) -> None
         return sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(ring, ring[1:] + ring[:1]))
 
     p.save()
-    p.setPen(QPen(QColor(INK), 1.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-    for _, _k, band, (f_top, f_bot) in sorted(legs, key=lambda leg: leg[0]):
+    edge_pen = QPen(QColor(INK), 1.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
+    p.setPen(edge_pen)
+    for _, _k, band, (f_top, f_bot), cuts in sorted(legs, key=lambda leg: leg[0]):
         # Üst yüz bize dönükse üst, değilse alt yüz görünür; kenar duvarlarında da yalnızca bize bakanlar çizilir
         world_sign = 1.0 if ax_x else -1.0   # (s, z) dönüş yönünün yukarıdan bakışa göre işareti
         top_visible = area2(f_top[0]) * area2(band) * world_sign > 0
         near, far = (f_top, f_bot) if top_visible else (f_bot, f_top)
         turn = 1.0 if area2(near[0]) > 0 else -1.0
         n = len(band)
+        soft = [bounds[i] for i in (_k, _k + 1) if i in smooth]
+
+        def is_soft(q) -> bool:
+            return any(abs(q[0] - v) < 1e-6 for v in soft)
+
         for i in range(n):
             j = (i + 1) % n
+            if is_soft(band[i]) and is_soft(band[j]) and abs(band[i][0] - band[j][0]) < 1e-6:
+                continue
             quad = [near[0][i], far[0][i], far[0][j], near[0][j]]
             if area2(quad) * turn > 0:
                 p.setBrush(QColor("#a8a8a8"))
+                if not soft:
+                    p.drawPath(path_of([quad]))
+                    continue
+                p.setPen(QPen(QColor("#a8a8a8"), 0.8))
                 p.drawPath(path_of([quad]))
-        p.setBrush(QColor("#f2f2f2" if top_visible else "#d4d4d4"))
+                p.setPen(edge_pen)
+                p.drawLine(m(quad[0]), m(quad[3]))
+                p.drawLine(m(quad[1]), m(quad[2]))
+                for v, a, b in ((i, quad[0], quad[1]), (j, quad[3], quad[2])):
+                    if not is_soft(band[v]):
+                        p.drawLine(m(a), m(b))
+        fill = QColor("#f2f2f2" if top_visible else "#d4d4d4")
+        p.setBrush(fill)
+        if not soft:
+            p.drawPath(path_of(near))
+            continue
+        p.setPen(QPen(fill, 0.8))
         p.drawPath(path_of(near))
+        p.setPen(edge_pen)
+        for flat, drawn in zip((band, *cuts), near):
+            for i in range(len(flat)):
+                j = (i + 1) % len(flat)
+                if not (is_soft(flat[i]) and is_soft(flat[j]) and abs(flat[i][0] - flat[j][0]) < 1e-6):
+                    p.drawLine(m(drawn[i]), m(drawn[j]))
     p.restore()
 
 
