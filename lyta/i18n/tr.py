@@ -365,6 +365,7 @@ STRINGS: dict[str, str] = {
     "pdf.right_lbl": "Sağ",
     "pdf.warn_tapered": "Kenarlar paralel değil: dayama ölçüsü iki kenarda farklıdır.",
     "pdf.warn_bd_zero": "Büküm düşümü kapalı: açınım, dış ölçülerin toplamıdır.",
+    "pdf.warn_flat_approx": "Açınım yaklaşıktır (radyüssüz hesap): kesmeden önce boyu kendi büküm radyüsünüze göre ayarlayın.",
     "pdf.op_note": "Sac resimdeki gibi önünüzde dururken ↑ YUKARI: kol size doğru kalkar (kesik çizgi).  ↓ AŞAĞI: kol arkaya iner (noktalı kesik çizgi).  Ölçüler mm.",
     "pdf.sec_foot": "Sac t = {t} mm  ·  Dış zarf ~ {w} × {h} mm",
     "pdf.inner_short": "iç",

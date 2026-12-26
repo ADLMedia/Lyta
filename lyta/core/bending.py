@@ -301,6 +301,8 @@ def unfold_l(nc: Nc1, s: Settings, ov: PartOverride | None = None) -> tuple[list
         "source": "L",
         "a": a, "b": b, "leg_v": a, "leg_u": b, "t": t,
         "r": r_draw, "bd": round(bd, 2), "bd_label": bd_label, "bd_source": bd_source,
+        # Radyüssüz hesabın boyu gerçek bükümde uzun kalır; föy bunu uyarıyla gösterir
+        "flat_approx": s.bend_method == "SHARP" and s.apply_bend_deduction and ov.bd_mm is None,
         "w": w, "y_bend": y_bend, "length": xv1 - xv0,
         "holes": holes, "holes_3d": holes_3d, "heel_flags": heel_flags,
         "flipped": bool(ov.flip), "warnings": warnings,
@@ -524,6 +526,7 @@ def process_ka_plate(
         "bd": round(sum(want), 2),
         "bd_auto": bd_auto,
         "bd_zero": bd_zero,
+        "flat_approx": bd_label == tr("core.bd_sharp", lang) and any(b.radius <= 5.0 * t for b in sorted_raw),
         "bd_changed": do_expand,
         "half_bds": [w / 2.0 for w in want],     # büküm sırasıyla: dış ölçü - açınım, tek taraf
         "bd_label": bd_label,

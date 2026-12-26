@@ -911,6 +911,16 @@ class TeklaBendTests(unittest.TestCase):
                 self.assertEqual(res.bend_info["bends"][0].radius, radius)
                 self.assertEqual(len(g["outline"]) == 6, radius == 0.0)
 
+    def test_flat_size_is_marked_approximate_only_without_radius(self) -> None:
+        from lyta.core.section import compute_bend_section_data
+        for s, approx in (
+            (Settings(), False),                    # Tekla'nın kendi açınımı
+            (Settings(recalc_ka=True), True),
+            (Settings(recalc_ka=True, bend_method="DIN6935"), False),
+            (Settings(recalc_ka=True, apply_bend_deduction=False), False),
+        ):
+            self.assertEqual(compute_bend_section_data(analyze_file(str(self.path), s))["flat_approx"], approx)
+
     def test_old_settings_keep_their_cut_size(self) -> None:
         import json
         f = self.path.with_suffix(".json")
