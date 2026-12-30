@@ -811,7 +811,25 @@ class RevisionTests(unittest.TestCase):
         rep = eng.convert(parts, str(self.new), str(self.new / "out"))
         names = zipfile.ZipFile(eng.build_package(rep, parts, str(self.new))).namelist()
         self.assertEqual(sum(n.startswith("DXF/") for n in names), 5)
-        self.assertTrue({"tum_kesimler.dxf", "parca_listesi.csv", "malzeme_ozeti.csv", "resimli_parca_listesi.pdf"} <= set(names))
+        self.assertTrue({"tum_kesimler.dxf", "kontrol_foyu.pdf", "parca_listesi.csv", "malzeme_ozeti.csv", "resimli_parca_listesi.pdf"} <= set(names))
+
+    def test_check_sheet_pages_by_thickness(self) -> None:
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PySide6.QtPdf import QPdfDocument
+        from PySide6.QtWidgets import QApplication
+        from lyta.exporters.pdf_check_sheet import export_check_pdf
+        _app = QApplication.instance() or QApplication([])
+        parts = []
+        for i in range(17):        # 16 parça 10 mm (iki sayfa), 1 parça 20 mm
+            p = self.new / f"C{i}.nc1"
+            p.write_text(_plate(f"C{i}", 2, 20 if i == 16 else 10, _rect(200 + i, 100), [(50, 50, 22)]))
+            parts.append(analyze_file(str(p), Settings()))
+        out = str(self.new / "kontrol.pdf")
+        export_check_pdf(parts, out, "Demo")
+        doc = QPdfDocument()
+        doc.load(out)
+        self.addCleanup(doc.close)
+        self.assertEqual(doc.pageCount(), 3)      # çevrimdışı ekranda yazı tipi yok: metin okunamaz
 
     def test_update_is_verified_and_reversible(self) -> None:
         import hashlib

@@ -246,14 +246,27 @@ class LytaEngine:
                 _log(tr("log.write_failed", lang, name=tr("out.file_summary", lang), err=ex))
 
         bent_todo = [r for r in todo if r.kind == KIND_BENT and r.bend_info]
+        pdf_dir = output_dir or (os.path.join(src_dir, "Lyta_DXF") if fmt == "BOTH" else src_dir)
+        if s.export_check_pdf:
+            try:
+                from lyta.exporters.pdf_check_sheet import export_check_pdf
+
+                report.check_path = export_check_pdf(
+                    [r for r in todo if isinstance(report.written.get(r.path), list)],
+                    os.path.join(pdf_dir, tr("out.file_check_pdf", lang)),
+                    project_name=proj,
+                    lang=lang,
+                    standard=resolve_standard(s.drawing_standard, lang).code,
+                )
+                _log(tr("log.written", lang, path=report.check_path))
+            except Exception as ex:
+                _log(tr("log.write_failed", lang, name=tr("out.file_check_pdf", lang), err=ex))
+
         if s.export_bend_pdf and bent_todo:
             try:
                 # PySide6 bağımlılığı yalnızca PDF üretimi istendiğinde yüklenir
                 from lyta.exporters.pdf_bend_sheet import export_bend_pdf
 
-                pdf_dir = output_dir or (
-                    os.path.join(src_dir, "Lyta_DXF") if fmt == "BOTH" else src_dir
-                )
                 std = resolve_standard(s.drawing_standard, s.language)
                 report.pdf_path = export_bend_pdf(
                     bent_todo,

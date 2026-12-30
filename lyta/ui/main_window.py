@@ -656,7 +656,7 @@ class MainWindow(QMainWindow):
         self.cb_dxf_name = combo(("", "DETAILED"), ("", "SIMPLE"))
         self.lbl_dxf_name_example = note()
         self.chk_dxf_name_mat, self.chk_dxf_group_thk = SwitchRow(), SwitchRow()
-        self.chk_dxf_overview, self.chk_dxf_csv = SwitchRow(), SwitchRow()
+        self.chk_dxf_overview, self.chk_dxf_csv, self.chk_check_pdf = SwitchRow(), SwitchRow(), SwitchRow()
         self.chk_over, self.chk_backup = SwitchRow(), SwitchRow()
         self.t_card_names = group(
             page,
@@ -665,7 +665,9 @@ class MainWindow(QMainWindow):
             self.chk_dxf_name_mat,
             self.chk_dxf_group_thk,
         )
-        self.t_card_files = group(page, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_over, self.chk_backup)
+        self.t_card_files = group(
+            page, self.chk_check_pdf, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_over, self.chk_backup
+        )
         self.lbl_dxf_geom, self.lbl_dxf_cut_layer = QLabel(), QLabel()
         self.lbl_dxf_layer, self.lbl_dxf_text = QLabel(), QLabel()
         self.cb_dxf_geom = combo(("", "LINE_ARC"), ("", "LWPOLYLINE"))
@@ -728,7 +730,7 @@ class MainWindow(QMainWindow):
             cb.currentIndexChanged.connect(self._on_setting_changed)
         for chk in (
             self.chk_fl, self.chk_l, self.chk_cut, self.chk_rfile, self.chk_recalc_ka, self.chk_over, self.chk_backup,
-            self.chk_bend_mark_angle, self.chk_bend_pdf, self.chk_mark, self.chk_mark_piece, self.chk_mark_proj,
+            self.chk_bend_mark_angle, self.chk_bend_pdf, self.chk_check_pdf, self.chk_mark, self.chk_mark_piece, self.chk_mark_proj,
             self.chk_dxf_name_mat, self.chk_dxf_group_thk, self.chk_dxf_overview, self.chk_dxf_csv, self.chk_dxf_display,
         ):
             chk.toggled.connect(self._on_setting_changed)
@@ -1011,6 +1013,7 @@ class MainWindow(QMainWindow):
         self.chk_dxf_group_thk.setText(t("set.chk_dxf_group", lang))
         self.chk_dxf_overview.setText(t("set.chk_dxf_overview", lang))
         self.chk_dxf_csv.setText(t("set.chk_dxf_csv", lang))
+        self.chk_check_pdf.setText(t("set.chk_check_pdf", lang))
         self.chk_backup.setText(t("set.chk_backup", lang))
 
         # Settings: 4. Marking
@@ -1083,6 +1086,7 @@ class MainWindow(QMainWindow):
         self.chk_dxf_overview.setChecked(s.dxf_export_overview)
         self.chk_bend_mark_angle.setChecked(s.bend_mark_angle)
         self.chk_bend_pdf.setChecked(s.export_bend_pdf)
+        self.chk_check_pdf.setChecked(s.export_check_pdf)
         self.chk_dxf_csv.setChecked(s.dxf_export_csv)
         self.chk_dxf_display.setChecked(s.dxf_include_display)
 
@@ -1131,6 +1135,7 @@ class MainWindow(QMainWindow):
         s.output_dir = self.out_edit.text().strip()
         s.bend_mark_angle = self.chk_bend_mark_angle.isChecked()
         s.export_bend_pdf = self.chk_bend_pdf.isChecked()
+        s.export_check_pdf = self.chk_check_pdf.isChecked()
         s.mark_enabled = self.chk_mark.isChecked()
         s.mark_include_piece = self.chk_mark_piece.isChecked()
         s.mark_include_project = self.chk_mark_proj.isChecked()
@@ -1551,6 +1556,7 @@ class MainWindow(QMainWindow):
             pdf_pages=report.pdf_pages,
             overview_path=report.overview_path,
             summary_path=report.summary_path,
+            check_path=report.check_path,
             make_package=(lambda: self.engine.build_package(report, todo, src_dir)) if report.ok else None,
         )
         dlg.exec()
