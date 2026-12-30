@@ -73,8 +73,11 @@ Yardımcılar eksik veya eskiyse üst çubukta küçük bir uyarı simgesi çık
 | `*.nc1` | Profili `PL`, malzemesi `MS`, `SS` veya `AL` yapılmış NC1 |
 | `tum_kesimler.dxf` | Kontrol için bütün parçalar tek çizimde |
 | `abkant_bukum_foyu.pdf` | Her bükümlü parçaya bir sayfa |
+| `kontrol_foyu.pdf` | Kesimden gelen parçaları ölçüp saymak için: kalınlığa göre sayfalar, dış ölçüler, poz ve adet |
 | `parca_listesi.csv`, `malzeme_ozeti.csv` | Excel için listeler |
-| `<proje>_<tarih>.zip` | Gönderim paketi: kesim dosyaları, büküm föyü, listeler ve resimli parça listesi |
+| `<proje>_<tarih>.zip` | Gönderim paketi: kesim dosyaları, büküm föyü, kontrol föyü, listeler ve resimli parça listesi |
+
+![Kontrol föyü](images/check-sheet.png)
 
 Dosya adları program diline göre değişir. Ayarlar `%APPDATA%\Lyta\settings.json` dosyasında, `Lyta.exe`'nin yanında `settings.json` varsa orada saklanır (taşınabilir kullanım).
 
@@ -107,7 +110,7 @@ Motor arayüz olmadan da çalışır:
 ```python
 from lyta import LytaEngine, Settings
 
-engine = LytaEngine(Settings(output_format="DXF", export_bend_pdf=False))
+engine = LytaEngine(Settings(output_format="DXF", export_bend_pdf=False, export_check_pdf=False))
 parts = engine.analyze_directory(r"C:\Projeler\REV02\DSTV")
 report = engine.convert(parts, source_dir=r"C:\Projeler\REV02\DSTV", output_dir=r"C:\Cikti")
 

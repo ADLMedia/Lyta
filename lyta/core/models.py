@@ -78,3 +78,4 @@ class ConversionReport:
     summary_path: str | None = None
     pdf_path: str | None = None
     pdf_pages: int = 0
+    check_path: str | None = None

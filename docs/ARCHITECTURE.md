@@ -97,6 +97,7 @@ Her çıktı biçimi ayrı bir modülde bulunur:
 | `lyta/exporters/csv_report.py` | UTF-8 BOM'lu `parca_listesi.csv` ve `malzeme_ozeti.csv` (`write_part_list_csv`, `write_summary_csv`) | stdlib |
 | `lyta/exporters/pdf_part_list.py` | Resimli parça listesi PDF (`export_part_list_pdf`) | `PySide6.QtGui` |
 | `lyta/exporters/package.py` | Gönderim paketi ZIP (`build_package`) | stdlib + lazy PDF |
+| `lyta/exporters/pdf_check_sheet.py` | Kalınlığa göre sayfalanan kontrol föyü PDF (`export_check_pdf`): dış ölçü, poz, adet | `PySide6.QtGui` |
 | `lyta/exporters/pdf_bend_sheet.py` | 300-DPI A4 / US Letter yatay Abkant Büküm Föyü PDF (`export_bend_pdf`) ve 2B `QPainter` kesit çizici (`draw_folded_section`) | `PySide6.QtGui` |
 
 ---

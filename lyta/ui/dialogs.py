@@ -134,6 +134,7 @@ class ConvertSummaryDialog(QDialog):
         pdf_pages: int = 0,
         overview_path: str | None = None,
         summary_path: str | None = None,
+        check_path: str | None = None,
         make_package=None,
     ):
         super().__init__(parent)
@@ -159,6 +160,7 @@ class ConvertSummaryDialog(QDialog):
             content.addWidget(_text(t("dlg.out_backup"), muted=True))
         for path, label in (
             (overview_path, t("dlg.out_overview")),
+            (check_path, t("check.title")),
             (pdf_path, t("dlg.out_pdf", n=pdf_pages)),
             (csv_path, t("dlg.out_csv")),
             (summary_path, t("sum.title")),

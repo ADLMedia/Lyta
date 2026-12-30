@@ -90,6 +90,7 @@ class Settings:
     dxf_export_csv: bool = True
     dxf_include_display: bool = True
     export_bend_pdf: bool = True
+    export_check_pdf: bool = True      # Gelen parçaları ölçüp saymak için kontrol föyü
     section_dim_mode: str = "OUTER"    # OUTER (Dış yüzey) | INNER (İç yüzey)
     language: str = "tr"               # tr | en | de
     drawing_standard: str = "AUTO"     # AUTO | ISO_DIN | ASME

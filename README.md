@@ -73,8 +73,11 @@ If the helpers are missing or out of date, a small warning icon appears in the h
 | `*.nc1` | NC1 with the profile set to `PL` and the material mapped to `MS`, `SS` or `AL` |
 | `all_cuts.dxf` | All parts in one drawing, for checking |
 | `press_brake_bend_sheet.pdf` | One page per bent plate |
+| `check_sheet.pdf` | Parts grouped by thickness with outer dimensions, mark and quantity, for checking and counting what comes back from cutting |
 | `part_list.csv`, `material_summary.csv` | Lists for Excel |
-| `<project>_<date>.zip` | Delivery package: cutting files, bend sheets, lists and an illustrated part list |
+| `<project>_<date>.zip` | Delivery package: cutting files, bend sheets, check sheet, lists and an illustrated part list |
+
+![Check sheet](docs/images/check-sheet.png)
 
 File names follow the program language. Settings are kept in `%APPDATA%\Lyta\settings.json`, or beside `Lyta.exe` if a `settings.json` is there (portable use).
 
@@ -107,7 +110,7 @@ The engine runs without the interface:
 ```python
 from lyta import LytaEngine, Settings
 
-engine = LytaEngine(Settings(output_format="DXF", export_bend_pdf=False, language="en"))
+engine = LytaEngine(Settings(output_format="DXF", export_bend_pdf=False, export_check_pdf=False, language="en"))
 parts = engine.analyze_directory(r"C:\Projects\REV02\DSTV")
 report = engine.convert(parts, source_dir=r"C:\Projects\REV02\DSTV", output_dir=r"C:\Output")
 

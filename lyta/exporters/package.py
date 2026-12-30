@@ -37,7 +37,7 @@ def build_package(report: ConversionReport, results: list[PartResult], s: Settin
                 files.append((src, os.path.join("DXF", os.path.basename(src) if rel.startswith("..") else rel)))
             else:
                 files.append((src, os.path.join("NC1", os.path.basename(src))))
-    files += [(p, os.path.basename(p)) for p in (report.overview_path, report.pdf_path, report.csv_path, report.summary_path) if p]
+    files += [(p, os.path.basename(p)) for p in (report.overview_path, report.check_path, report.pdf_path, report.csv_path, report.summary_path) if p]
 
     from lyta.exporters.pdf_part_list import export_part_list_pdf
 
